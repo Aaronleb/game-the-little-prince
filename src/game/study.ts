@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { paint } from './entities';
+import { createChild, paint } from './entities';
+import {
+  ExplorerInput,
+  FlatWalker,
+  FollowCamera,
+  makeBeacon,
+  nearestInteractable,
+  raycastGround,
+  type Interactable,
+} from './explorer';
 import { BloomComposer } from './postfx';
 import { createTwilightSky, type TwilightSky } from './sky';
 
@@ -18,7 +27,7 @@ const SHOTS: Record<StudyShot, CamShot> = {
   window: { position: new THREE.Vector3(0.1, 1.85, 1.15), look: new THREE.Vector3(0.05, 2.05, -3.4) },
 };
 
-const SUN_DIR = new THREE.Vector3(-0.42, 0.16, -0.89).normalize();
+const SUN_DIR = new THREE.Vector3(-0.72, 0.22, -0.66).normalize();
 
 export class StudyScene {
   readonly renderer: THREE.WebGLRenderer;
@@ -36,14 +45,23 @@ export class StudyScene {
   private planeModel = new THREE.Group();
   private xray = new THREE.Group();
   private elephant = new THREE.Group();
-  private shot: StudyShot = 'desk';
   private look = SHOTS.desk.look.clone();
-  private parallax = new THREE.Vector2();
   private transition = 0;
   private transitioning = false;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
-  private planeHome = new THREE.Vector3(0.72, 1.08, -0.42);
+  private planeHome = new THREE.Vector3(2.72, 0.92, -0.72);
+  private floor!: THREE.Mesh;
+  private walker!: FlatWalker;
+  private follow!: FollowCamera;
+  private exploring = true;
+  private paused = false;
+  private windowDust: THREE.Points | null = null;
+  private interactables: Interactable[] = [];
+  private beacons = new Map<string, THREE.Mesh>();
+  private globe = new THREE.Group();
+  private shelfSpot = new THREE.Vector3(-2.45, 0, -2.35);
+  private windowSpot = new THREE.Vector3(0.15, 0, -2.45);
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
@@ -51,7 +69,7 @@ export class StudyScene {
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.22;
+    this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
@@ -67,12 +85,14 @@ export class StudyScene {
       0.08,
       140,
     );
-    this.camera.position.copy(SHOTS.desk.position);
+    this.camera.fov = 52;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(0.4, 2.1, 4.4);
 
     this.sky = createTwilightSky({
       radius: 78,
       sunDirection: SUN_DIR,
-      night: 0.28,
+      night: 0.46,
       sunDisc: true,
       starCount: 1600,
     });
@@ -96,32 +116,104 @@ export class StudyScene {
       container.clientHeight,
     );
 
-    this.canvas.addEventListener('pointermove', (event) => {
-      const rect = this.canvas.getBoundingClientRect();
-      this.parallax.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-      this.parallax.y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-    });
+    const child = createChild();
+    this.walker = new FlatWalker(child, 0.15, 1.85);
+    this.scene.add(child);
+    this.scene.add(this.walker.marker);
+    this.follow = new FollowCamera(this.camera, 4.4);
+    this.follow.yaw = 0.08;
+    this.follow.pitch = 0.26;
+    this.setupInteractables();
 
     window.addEventListener('resize', this.handleResize);
-    this.setShot('desk');
   }
 
   setActive(active: boolean): void {
     this.canvas.style.display = active ? 'block' : 'none';
   }
 
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  resetExplore(): void {
+    this.exploring = true;
+    this.transitioning = false;
+    this.transition = 0;
+    this.walker.position.set(0.15, 0, 1.85);
+    this.walker.clickTarget = null;
+    this.resetFlight();
+    this.xray.visible = false;
+    this.setWindowReady(false);
+  }
+
+  setInteractEnabled(id: string, enabled: boolean): void {
+    const item = this.interactables.find((entry) => entry.id === id);
+    if (item) item.enabled = enabled;
+    const beacon = this.beacons.get(id);
+    if (beacon) beacon.visible = enabled;
+  }
+
+  setWindowReady(ready: boolean): void {
+    this.setInteractEnabled('window', ready);
+    if (this.windowDust) this.windowDust.visible = ready;
+  }
+
+  nearest(): Interactable | null {
+    return nearestInteractable(this.interactables, this.walker.position);
+  }
+
+  playerPosition(): THREE.Vector3 {
+    return this.walker.position.clone();
+  }
+
+  clickWorld(clientX: number, clientY: number): void {
+    const hit = raycastGround(this.canvas, this.camera, clientX, clientY, [this.floor]);
+    if (hit) this.walker.setClickTarget(hit);
+  }
+
+  updateExplore(dt: number, time: number, input: ExplorerInput): void {
+    if (!this.exploring || this.transitioning) return;
+    const orbit = input.consumeOrbit();
+    this.walker.update({
+      dt,
+      time,
+      axis: this.paused ? { x: 0, z: 0 } : input.axis(),
+      hop: !this.paused && input.consumeHop(),
+      cameraForward: this.follow.facing(),
+      sampleY: () => 0,
+      collide: (x, z) => this.collide(x, z),
+      walkSpeed: 2.35,
+    });
+    const target = this.walker.position.clone();
+    target.y = 0.55;
+    this.follow.update(target, dt, this.paused ? 0 : orbit.x, this.paused ? 0 : orbit.y, 0.7);
+    this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, -3.7, 3.7);
+    this.camera.position.z = THREE.MathUtils.clamp(this.camera.position.z, -2.9, 3.2);
+    this.camera.position.y = THREE.MathUtils.clamp(this.camera.position.y, 0.85, 3.6);
+    for (const beacon of this.beacons.values()) {
+      if (!beacon.visible) continue;
+      beacon.position.y = 0.42 + Math.sin(time * 2.6) * 0.05;
+      beacon.scale.setScalar(1 + Math.sin(time * 3.1) * 0.12);
+    }
+    if (this.windowDust?.visible) {
+      (this.windowDust.material as THREE.PointsMaterial).opacity = 0.45 + Math.sin(time * 3) * 0.2;
+    }
+  }
+
   setShot(shot: StudyShot): void {
-    this.shot = shot;
     this.xray.visible = shot === 'xray';
-    this.bookGlow.visible = shot === 'desk' || shot === 'book';
+    this.bookGlow.visible = shot === 'desk' || shot === 'book' || shot === 'draw';
   }
 
   revealXray(): void {
-    this.setShot('xray');
+    this.xray.visible = true;
+    this.setInteractEnabled('xray', true);
   }
 
   beginWindowFlight(): void {
     this.transitioning = true;
+    this.exploring = false;
     this.transition = 0;
     this.setShot('window');
   }
@@ -148,17 +240,14 @@ export class StudyScene {
   }
 
   update(dt: number, time: number): void {
-    const target = SHOTS[this.shot];
-    const desired = target.position.clone();
-    if (!this.transitioning) {
-      desired.x += this.parallax.x * 0.18;
-      desired.y += -this.parallax.y * 0.08;
+    if (this.transitioning) {
+      const target = SHOTS.window;
+      this.camera.position.lerp(target.position, 1 - Math.pow(0.001, dt));
+      this.look.lerp(target.look, 1 - Math.pow(0.0012, dt));
+      this.camera.lookAt(this.look);
     }
-    this.camera.position.lerp(desired, 1 - Math.pow(0.001, dt));
-    this.look.lerp(target.look, 1 - Math.pow(0.0012, dt));
-    this.camera.lookAt(this.look);
 
-    this.sky.setNight(0.26);
+    this.sky.setNight(0.46);
     this.sky.setSunDirection(SUN_DIR);
     this.sky.update(time);
 
@@ -226,10 +315,31 @@ export class StudyScene {
     const wall = paint('#8a5a42', { roughness: 0.88 });
     const plaster = paint('#d4b08a', { roughness: 0.86 });
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 8), paint('#9a6840', { roughness: 0.82 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 8.2), paint('#9a6840', { roughness: 0.82 }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
+    floor.name = 'studyFloor';
+    this.floor = floor;
     this.scene.add(floor);
+
+    for (let i = 0; i < 11; i += 1) {
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(9.1, 0.012, 0.68),
+        paint(i % 2 === 0 ? '#a56f42' : '#8d5a36', { roughness: 0.78 }),
+      );
+      board.position.set(0, 0.008, -3.4 + i * 0.7);
+      board.receiveShadow = true;
+      this.scene.add(board);
+    }
+
+    const rug = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.03, 28), paint('#8a3e42', { roughness: 0.9 }));
+    rug.position.set(0.1, 0.02, 1.15);
+    rug.receiveShadow = true;
+    this.scene.add(rug);
+    const rugRing = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.04, 8, 28), paint('#d7b07a', { roughness: 0.7 }));
+    rugRing.rotation.x = Math.PI / 2;
+    rugRing.position.set(0.1, 0.04, 1.15);
+    this.scene.add(rugRing);
 
     const backLeft = new THREE.Mesh(new THREE.BoxGeometry(3.0, 4.2, 0.16), wall);
     backLeft.position.set(-2.7, 2.1, -3.35);
@@ -261,15 +371,22 @@ export class StudyScene {
     mullion.position.set(0.15, 2.15, -3.2);
     const sill = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.08, 0.28), wood);
     sill.position.set(0.15, 1.12, -3.08);
-    windowFrame.add(top, bottom, sideL, sideR, mullion, sill);
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.06, 8, 24, Math.PI), frameMat);
+    arch.position.set(0.15, 3.15, -3.2);
+    windowFrame.add(top, bottom, sideL, sideR, mullion, sill, arch);
     this.scene.add(windowFrame);
 
-    const hole = new THREE.Mesh(
+    const glass = new THREE.Mesh(
       new THREE.PlaneGeometry(2.3, 1.9),
-      new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0 }),
+      new THREE.MeshBasicMaterial({
+        color: '#c47868',
+        transparent: true,
+        opacity: 0.18,
+        depthWrite: false,
+      }),
     );
-    hole.position.set(0.15, 2.15, -3.26);
-    this.scene.add(hole);
+    glass.position.set(0.15, 2.15, -3.24);
+    this.scene.add(glass);
 
     const desk = new THREE.Group();
     const topDesk = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.08, 1.15), wood);
@@ -316,26 +433,72 @@ export class StudyScene {
     lamp.position.set(-0.92, 1.0, -0.42);
     this.scene.add(lamp);
 
+    const sideTable = new THREE.Group();
+    const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.07, 0.7), wood);
+    tableTop.position.y = 0.72;
+    tableTop.castShadow = true;
+    sideTable.add(tableTop);
+    for (const [x, z] of [
+      [-0.46, -0.26],
+      [0.46, -0.26],
+      [-0.46, 0.26],
+      [0.46, 0.26],
+    ] as Array<[number, number]>) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.06), woodDark);
+      leg.position.set(x, 0.35, z);
+      sideTable.add(leg);
+    }
+    sideTable.position.set(2.72, 0, -0.72);
+    this.scene.add(sideTable);
+
     this.planeModel = this.makeMiniPlane();
     this.planeModel.position.copy(this.planeHome);
     this.planeModel.rotation.y = -0.4;
     this.scene.add(this.planeModel);
 
-    const globe = this.makeGlobe();
-    globe.position.set(0.95, 1.12, -0.48);
-    this.scene.add(globe);
+    this.globe = this.makeGlobe();
+    this.globe.position.set(0.95, 1.12, -0.48);
+    this.scene.add(this.globe);
 
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.06, 0.28), woodDark);
-    shelf.position.set(-2.4, 2.15, -3.05);
-    this.scene.add(shelf);
-    for (let i = 0; i < 5; i += 1) {
-      const tome = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.28 + (i % 3) * 0.04, 0.2),
-        paint(i % 2 === 0 ? '#8a3e32' : '#3f5a48', { roughness: 0.7 }),
-      );
-      tome.position.set(-2.95 + i * 0.16, 2.32, -3.05);
-      this.scene.add(tome);
+    const shelf = new THREE.Group();
+    const shelfBack = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.2, 0.28), woodDark);
+    shelfBack.position.set(0, 1.2, 0);
+    shelf.add(shelfBack);
+    for (let row = 0; row < 3; row += 1) {
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.05, 0.26), wood);
+      plank.position.set(0, 0.45 + row * 0.62, 0.02);
+      shelf.add(plank);
+      for (let i = 0; i < 6; i += 1) {
+        const tome = new THREE.Mesh(
+          new THREE.BoxGeometry(0.1, 0.28 + ((i + row) % 3) * 0.05, 0.2),
+          paint((i + row) % 2 === 0 ? '#8a3e32' : '#3f5a48', { roughness: 0.7 }),
+        );
+        tome.position.set(-0.62 + i * 0.22, 0.62 + row * 0.62, 0.04);
+        shelf.add(tome);
+      }
     }
+    shelf.position.set(-2.55, 0, -3.05);
+    this.scene.add(shelf);
+
+    const sketches: Array<[number, number, string]> = [
+      [-3.55, 2.55, '#f0d7a8'],
+      [3.45, 2.45, '#e7c48a'],
+      [3.45, 1.55, '#f3e2bc'],
+    ];
+    for (const [x, y, color] of sketches) {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.52), paint('#6a432c'));
+      frame.position.set(x, y, x < 0 ? -0.4 : 0.2);
+      frame.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
+      const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.58), paint(color, { roughness: 0.9 }));
+      paper.position.copy(frame.position);
+      paper.position.x += x < 0 ? 0.05 : -0.05;
+      paper.rotation.y = frame.rotation.y;
+      this.scene.add(frame, paper);
+    }
+
+    this.windowDust = this.makeWindowDust();
+    this.windowDust.visible = false;
+    this.scene.add(this.windowDust);
 
     this.scene.add(new THREE.HemisphereLight('#f0d8c0', '#8a5438', 0.78));
     const windowLight = new THREE.DirectionalLight('#ffb56b', 1.15);
@@ -595,6 +758,79 @@ export class StudyScene {
             gl_FragColor = vec4(1.0, 0.86, 0.55, smoothstep(0.5, 0.0, d) * vAlpha);
           }
         `,
+      }),
+    );
+  }
+
+  private setupInteractables(): void {
+    this.interactables = [
+      { id: 'book', label: '[E / 点击] 翻开《真实的故事》', position: new THREE.Vector3(-0.2, 0, 0.82), radius: 1.15, enabled: true },
+      { id: 'desk', label: '[E / 点击] 在桌上画画', position: new THREE.Vector3(0.28, 0, 0.88), radius: 1.05, enabled: false },
+      { id: 'xray', label: '[E / 点击] 给大人看剖面图', position: new THREE.Vector3(0.08, 0, 0.78), radius: 1.1, enabled: false },
+      { id: 'globe', label: '[E / 点击] 摸摸小地球仪', position: new THREE.Vector3(0.95, 0, 0.82), radius: 0.85, enabled: true },
+      { id: 'shelf', label: '[E / 点击] 看看书架', position: this.shelfSpot.clone(), radius: 1.05, enabled: true },
+      { id: 'plane', label: '[E / 点击] 摸摸小飞机', position: new THREE.Vector3(2.55, 0, 0.05), radius: 1.05, enabled: true },
+      { id: 'window', label: '[E / 点击] 让小飞机飞向星空', position: this.windowSpot.clone(), radius: 1.15, enabled: false },
+    ];
+    const spots: Array<[string, THREE.Vector3]> = [
+      ['book', new THREE.Vector3(-0.28, 1.18, -0.18)],
+      ['desk', new THREE.Vector3(0.42, 1.16, 0.08)],
+      ['xray', new THREE.Vector3(0.08, 1.42, -0.12)],
+      ['globe', new THREE.Vector3(0.95, 1.38, -0.48)],
+      ['shelf', new THREE.Vector3(-2.55, 1.7, -2.85)],
+      ['plane', new THREE.Vector3(2.72, 1.12, -0.72)],
+      ['window', new THREE.Vector3(0.15, 1.55, -2.95)],
+    ];
+    for (const [id, pos] of spots) {
+      const beacon = makeBeacon();
+      beacon.position.copy(pos);
+      this.scene.add(beacon);
+      this.beacons.set(id, beacon);
+    }
+  }
+
+  private collide(x: number, z: number): { x: number; z: number } {
+    let nx = THREE.MathUtils.clamp(x, -3.65, 3.65);
+    let nz = THREE.MathUtils.clamp(z, -2.95, 3.15);
+    const boxes: Array<[number, number, number, number]> = [
+      [-1.4, 1.4, -0.95, 0.58],
+      [-3.5, -1.55, -3.25, -2.55],
+      [2.1, 3.4, -1.2, -0.22],
+    ];
+    for (const [minX, maxX, minZ, maxZ] of boxes) {
+      if (nx > minX && nx < maxX && nz > minZ && nz < maxZ) {
+        const left = nx - minX;
+        const right = maxX - nx;
+        const near = nz - minZ;
+        const far = maxZ - nz;
+        const smallest = Math.min(left, right, near, far);
+        if (smallest === left) nx = minX;
+        else if (smallest === right) nx = maxX;
+        else if (smallest === near) nz = minZ;
+        else nz = maxZ;
+      }
+    }
+    return { x: nx, z: nz };
+  }
+
+  private makeWindowDust(): THREE.Points {
+    const count = 48;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i += 1) {
+      positions[i * 3] = 0.15 + (Math.random() - 0.5) * 1.4;
+      positions[i * 3 + 1] = 1.2 + Math.random() * 1.4;
+      positions[i * 3 + 2] = -2.7 + Math.random() * 0.4;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    return new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({
+        color: '#ffe2a0',
+        size: 0.06,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
       }),
     );
   }

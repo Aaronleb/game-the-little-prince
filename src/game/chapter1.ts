@@ -33,6 +33,8 @@ export class Chapter1 {
   private beat = 'book';
   private flyWait = 0;
   private view: StoryView = 'chapter1';
+  private dialogueOpen = false;
+  private objectiveText = '在书房里走走，靠近发亮的地方。';
 
   constructor(
     app: HTMLElement,
@@ -51,7 +53,7 @@ export class Chapter1 {
         <strong id="chapter-title">第 1 章 · 6 岁的画册与吞象的蟒蛇</strong>
         <span id="chapter-trail">六岁那年，我在书房里读到一本奇怪的书……</span>
       </div>
-      <div class="chapter-dialogue story-dialogue">
+      <div class="chapter-dialogue story-dialogue hidden">
         <div class="speaker" id="chapter-speaker">飞行员</div>
         <p id="chapter-line"></p>
         <div class="row" id="chapter-actions"></div>
@@ -67,9 +69,8 @@ export class Chapter1 {
     this.introEl = this.root.querySelector('#chapter-intro')!;
     this.trailEl = this.root.querySelector('#chapter-trail')!;
     this.titleEl = this.root.querySelector('#chapter-title')!;
-    this.introEl.addEventListener('click', (event) => {
-      const target = event.target as HTMLElement;
-      if (target.dataset.startStory === '1') this.beginStory();
+    this.introEl.addEventListener('click', () => {
+      this.introEl.classList.add('hidden');
     });
     this.bookEl.addEventListener('click', (event) => {
       const target = event.target as HTMLElement;
@@ -98,27 +99,27 @@ export class Chapter1 {
     this.root.classList.remove('hidden');
     this.bookEl.classList.add('hidden');
     this.introEl.classList.add('hidden');
+    this.hideDialogue();
     this.view = which;
     if (replay) {
       if (which === 'chapter1') {
         this.state.save.chapter1Beat = 'book';
-        this.state.save.chapter1IntroSeen = false;
-        this.study.resetFlight();
+        this.state.save.chapter1IntroSeen = true;
+        this.study.resetExplore();
       } else {
         this.state.save.chapter2Beat = 'crash';
         this.sahara.resetBox();
+        this.sahara.resetExplore();
       }
+    } else if (which === 'chapter1') {
+      this.study.resetExplore();
+    } else {
+      this.sahara.resetExplore();
     }
     if (which === 'chapter1') {
       this.beat = this.state.save.chapter1Beat || 'book';
       this.audio.setAmbient('stars');
-      if (!this.state.save.chapter1IntroSeen && this.beat === 'book') {
-        this.study.setShot('desk');
-        this.renderTrail();
-        this.narrate('飞行员', '那时候我才六岁。窗外的黄昏很慢，桌上的灯却很暖。', []);
-        this.showIntro();
-        return;
-      }
+      this.state.save.chapter1IntroSeen = true;
       this.applyBeat();
       return;
     }
@@ -127,12 +128,34 @@ export class Chapter1 {
     this.applyBeat();
   }
 
+  isBusy(): boolean {
+    return this.dialogueOpen || this.sketch.isOpen() || !this.bookEl.classList.contains('hidden');
+  }
+
+  objective(): string {
+    return this.objectiveText;
+  }
+
+  closeDialogue(): void {
+    this.hideDialogue();
+  }
+
+  interact(id: string): void {
+    if (this.isBusy() && id !== 'box') return;
+    if (this.view === 'chapter1') {
+      this.interactChapter1(id);
+      return;
+    }
+    this.interactChapter2(id);
+  }
+
   hide(): void {
     this.root.classList.add('hidden');
     this.sketch.close();
     this.bookEl.classList.add('hidden');
     this.bookEl.innerHTML = '';
     this.introEl.classList.add('hidden');
+    this.hideDialogue();
     this.audio.stopSpeech();
   }
 
@@ -153,53 +176,96 @@ export class Chapter1 {
     }
   }
 
-  handleCanvasClick(x: number, y: number): void {
-    if (this.view === 'chapter1' && this.beat === 'book') {
-      if (!this.study.pickBook(x, y)) return;
-      this.audio.chime();
-      this.setBeat('draw-boa');
+  handleCanvasClick(_x: number, _y: number): void {
+    // Exploration clicks are handled by the walker and proximity prompt.
+  }
+
+  private interactChapter1(id: string): void {
+    if (id === 'globe') {
+      this.narrate('飞行员', '地球仪慢慢转着。那时候我以为，只要把地名背熟，世界就会变得清楚。', [
+        { label: '继续走走', action: () => this.hideDialogue() },
+      ]);
       return;
     }
-    if (this.view !== 'chapter2') return;
-    if (this.beat === 'crash') {
-      if (!this.sahara.pickPlane(x, y)) return;
+    if (id === 'shelf') {
+      this.narrate('飞行员', '书架上有地理、历史、算术和语法。它们很整齐，却装不下我心里那头小象。', [
+        { label: '继续走走', action: () => this.hideDialogue() },
+      ]);
+      return;
+    }
+    if (id === 'plane') {
+      this.narrate('飞行员', '木制小飞机停在侧桌上。螺旋桨轻轻一拨，黄昏就好像要起飞。', [
+        { label: '继续走走', action: () => this.hideDialogue() },
+      ]);
+      return;
+    }
+    if (id === 'book' || id === 'desk') {
+      if (this.beat === 'book' || this.beat === 'draw-boa') {
+        this.audio.chime();
+        this.setBeat('draw-boa');
+        this.openBoaPad();
+        return;
+      }
+    }
+    if (id === 'xray' && (this.beat === 'adult-hat' || this.beat === 'xray')) {
+      this.setBeat('adult-study');
+      return;
+    }
+    if (id === 'window' && (this.beat === 'grow-up' || this.beat === 'chapter1-book' || this.beat === 'adult-study')) {
+      this.beginSaharaFlight();
+    }
+  }
+
+  private interactChapter2(id: string): void {
+    if (id === 'plane') {
       this.audio.wrench();
       this.audio.engineSputter();
-      this.setBeat('meet-surprise');
+      const prop = true;
+      void prop;
+      this.narrate('飞行员', '发动机还在轻轻冒烟。我转了转螺旋桨，它咳了一声，像是还想再飞一次。', [
+        { label: '继续走走', action: () => this.hideDialogue() },
+      ]);
       return;
     }
-    if (this.beat !== 'make-box') return;
-    if (!this.sahara.pickBox(x, y)) return;
-    this.audio.woodTap();
-    const holes = this.sahara.punchHole();
-    if (holes >= 3) {
-      this.setBeat('box-cheer');
-    } else {
-      this.narrate('飞行员', `气孔亮了一下。还差 ${3 - holes} 个。我继续轻轻点着木盒。`, []);
+    if (id === 'lantern') {
+      this.narrate('飞行员', '营地灯在沙上投下一小圈暖光。沙漠很大，这一点光却让人安心。', [
+        { label: '继续走走', action: () => this.hideDialogue() },
+      ]);
+      return;
     }
-  }
-
-  private showIntro(): void {
-    this.introEl.innerHTML = `
-      <div class="modal-card story-card">
-        <h2>六岁的书房</h2>
-        <p>我在一本讲原始森林的书里，看见一条蟒蛇把猎物整个吞下去。后来我把这件事画了下来。</p>
-        <p>请你替我翻开那本书，替我画出大人们看不懂的画。故事从黄昏的书桌开始。</p>
-        <div class="row">
-          <button type="button" data-start-story="1">我来看看那本书</button>
-        </div>
-      </div>
-    `;
-    this.introEl.classList.remove('hidden');
-    this.audio.speak('我在一本讲原始森林的书里，看见一条蟒蛇把猎物整个吞下去。', 'narrator');
-  }
-
-  private beginStory(): void {
-    this.audio.unlock();
-    this.state.save.chapter1IntroSeen = true;
-    this.state.persist();
-    this.introEl.classList.add('hidden');
-    this.applyBeat();
+    if (id === 'map') {
+      this.narrate('飞行员', '飞行地图被风掀起一角。回家的线还在，可今晚的星星比航线更亮。', [
+        { label: '继续走走', action: () => this.hideDialogue() },
+      ]);
+      return;
+    }
+    if (id === 'canteen') {
+      this.narrate('飞行员', '水壶里只剩一点点水。沙漠教会我：真正要紧的东西，往往不多。', [
+        { label: '继续走走', action: () => this.hideDialogue() },
+      ]);
+      return;
+    }
+    if (id === 'prince') {
+      if (this.beat === 'crash' || this.beat === 'meet-surprise') {
+        this.sahara.bringPrinceNear();
+        this.setBeat('meet-prince');
+        return;
+      }
+      if (this.beat === 'meet-prince' || this.beat.startsWith('draw-sheep') || this.beat.startsWith('react-sheep')) {
+        this.applyChapter2();
+        return;
+      }
+    }
+    if (id === 'box' && this.beat === 'make-box') {
+      this.audio.woodTap();
+      const holes = this.sahara.punchHole();
+      if (holes >= 3) this.setBeat('box-cheer');
+      else this.objectiveText = `在木盒上点出气孔，还差 ${3 - holes} 个。`;
+      return;
+    }
+    if (id === 'star' && (this.beat === 'box-cheer' || this.beat === 'picture-book' || this.beat === 'star-fly')) {
+      this.beginStarJourney();
+    }
   }
 
   private applyBeat(): void {
@@ -216,35 +282,28 @@ export class Chapter1 {
   }
 
   private applyChapter1(): void {
+    this.study.setInteractEnabled('book', this.beat === 'book' || this.beat === 'draw-boa');
+    this.study.setInteractEnabled('desk', this.beat === 'draw-boa');
+    this.study.setInteractEnabled('xray', this.beat === 'adult-hat' || this.beat === 'xray');
+    this.study.setWindowReady(this.beat === 'grow-up' || this.beat === 'chapter1-book' || this.beat === 'adult-study');
+
     if (this.beat === 'book') {
-      this.study.setShot('book');
-      this.narrate(
-        '飞行员',
-        '六岁那年，我读到《真实的故事》。书里说，蟒蛇不嚼东西，就把猎物整个吞下去。请你点一点桌上那本发亮的书。',
-        [{ label: '翻开《真实的故事》', action: () => this.setBeat('draw-boa') }],
-      );
+      this.objectiveText = '走到书桌旁，翻开那本发亮的《真实的故事》。';
       return;
     }
 
     if (this.beat === 'draw-boa') {
-      this.study.setShot('draw');
-      this.narrate(
-        '飞行员',
-        '我想把心里看见的东西画下来。请你替我画第一号作品：一条吞下大象的蟒蛇。',
-        [{ label: '打开我的画板', action: () => this.openBoaPad() }],
-      );
+      this.objectiveText = '在画板上画出吞下大象的蟒蛇。';
       return;
     }
 
     if (this.beat === 'adult-hat') {
-      this.study.setShot('desk');
+      this.study.revealXray();
+      this.objectiveText = '大人说那是帽子。再走近书桌，给她们看剖面图。';
       this.narrate(
         '大人',
         '一顶帽子有什么好怕的？快把画收起来，去学正经功课吧。',
-        [
-          { label: '再画一张剖面图给他们看', action: () => this.setBeat('xray') },
-          { label: '把画轻轻收好，心里却不服气', action: () => this.setBeat('xray') },
-        ],
+        [{ label: '继续走走', action: () => this.hideDialogue() }],
         'adult',
       );
       return;
@@ -256,82 +315,54 @@ export class Chapter1 {
         this.state.save.chapter1Drawings.boaXray = this.study.captureFrame();
         this.state.persist();
       }
-      this.narrate(
-        '飞行员',
-        '于是我又画了第二号作品：一张剖面图。帽子变得透明，里面原来睡着一头小象。请你点一点，让大人们看清楚。',
-        [{ label: '给大人看剖面图', action: () => this.setBeat('adult-study') }],
-      );
+      this.objectiveText = '剖面图亮起来了。走近书桌，给大人看里面的小象。';
       return;
     }
 
     if (this.beat === 'adult-study') {
-      this.study.setShot('desk');
+      this.objectiveText = '窗边有星尘在聚拢。走过去，让小飞机飞向黄昏。';
       this.narrate(
         '大人',
         '这些画解决不了问题。你还是去学地理、历史、算术和语法吧。',
-        [{ label: '我把彩笔收了起来', action: () => this.setBeat('grow-up') }],
+        [{ label: '继续走走', action: () => this.hideDialogue() }],
         'adult',
       );
+      this.study.setWindowReady(true);
       return;
     }
 
-    if (this.beat === 'grow-up') {
-      this.study.setShot('window');
-      this.narrate(
-        '飞行员',
-        '我只好把彩笔收进抽屉。后来我长大了，学会了开飞机，飞过许多地方。',
-        [{ label: '把这一页收进故事绘本', action: () => this.setBeat('chapter1-book') }],
-      );
-      return;
-    }
-
-    if (this.beat === 'chapter1-book') {
-      this.study.setShot('desk');
-      this.showBook(1, false);
+    if (this.beat === 'grow-up' || this.beat === 'chapter1-book') {
+      this.study.setWindowReady(true);
+      this.objectiveText = '星尘聚在窗边。走过去，让小飞机飞向撒哈拉。';
       return;
     }
 
     if (this.beat === 'to-sahara') {
       this.study.beginWindowFlight();
       this.audio.starLift();
-      this.narrate('飞行员', '窗外的星星亮起来。桌上的小飞机轻轻升起，故事要飞向沙漠了。', []);
+      this.objectiveText = '小飞机朝着星光飞去。';
+      this.narrate('飞行员', '窗外的星星亮起来。侧桌上的小飞机轻轻升起，故事要飞向沙漠了。', []);
     }
   }
 
   private applyChapter2(): void {
-    if (this.beat === 'crash') {
-      this.sahara.setShot('crash');
-      this.audio.windGust();
-      this.audio.engineSputter();
-      this.narrate(
-        '飞行员',
-        '六年前，我的飞机在撒哈拉沙漠出了故障。黄昏的风吹过沙丘，引擎咳了一声。请你敲一敲螺旋桨。',
-        [],
-      );
-      return;
-    }
+    this.sahara.setShot(this.beat === 'star-fly' ? 'starfly' : this.beat === 'make-box' || this.beat === 'box-cheer' ? 'box' : 'crash');
+    this.sahara.setInteractEnabled('box', this.beat === 'make-box');
+    this.sahara.setInteractEnabled('star', this.beat === 'box-cheer' || this.beat === 'picture-book');
 
-    if (this.beat === 'meet-surprise') {
-      this.sahara.setShot('meet');
-      this.sahara.setPrinceMood('wave', 2.2);
-      this.narrate(
-        '飞行员',
-        '身后忽然传来一个很轻的声音。我转过身，看见一个金色头发的孩子。',
-        [
-          { label: '你……你从哪儿来的？', action: () => this.setBeat('meet-prince') },
-          { label: '愣住，不知该说什么', action: () => this.setBeat('meet-prince') },
-        ],
-      );
+    if (this.beat === 'crash' || this.beat === 'meet-surprise') {
+      this.audio.windGust();
+      this.objectiveText = '先看看迫降的飞机，再走向远处沙丘上的小王子。';
       return;
     }
 
     if (this.beat === 'meet-prince' || this.beat.startsWith('draw-sheep') || this.beat.startsWith('react-sheep')) {
-      this.sahara.setShot('meet');
       const sheepIndex = this.currentSheepIndex();
       if (this.beat.startsWith('react-sheep')) {
         const drawing = this.sheepDrawing(sheepIndex);
         if (drawing) this.sahara.showDrawing(drawing);
         this.sahara.setPrinceMood(sheepIndex >= 3 ? 'inspect' : 'reject', 2);
+        this.objectiveText = sheepIndex >= 3 ? '小王子想要一个盒子。' : '再给小王子画一只羊。';
         this.narrate(
           '小王子',
           this.sheepReaction(sheepIndex),
@@ -347,6 +378,7 @@ export class Chapter1 {
       }
       const nextSheep = this.beat === 'meet-prince' ? 1 : sheepIndex;
       this.sahara.setPrinceMood('inspect', 2);
+      this.objectiveText = '小王子在等一只羊。';
       this.narrate(
         '小王子',
         nextSheep === 1 ? '请你……给我画一只羊！' : `再为我画一只绵羊吧。这是第 ${nextSheep} 只。`,
@@ -357,32 +389,24 @@ export class Chapter1 {
     }
 
     if (this.beat === 'make-box') {
-      this.sahara.setShot('box');
+      this.sahara.showBox();
       this.sahara.setPrinceMood('inspect', 3);
-      this.narrate(
-        '飞行员',
-        '他看不懂我的羊。于是我做了一个木盒子。请你在盒子上点出三个会发光的气孔。也可以拖着它转一转。',
-        [],
-      );
+      this.objectiveText = '走近木盒，点出三个会发光的气孔。';
       return;
     }
 
-    if (this.beat === 'box-cheer') {
-      this.sahara.setShot('box');
+    if (this.beat === 'box-cheer' || this.beat === 'picture-book') {
+      this.sahara.showBox();
+      this.sahara.showStarBeam();
       this.sahara.setPrinceMood('joy', 2.8);
       this.audio.upgrade();
+      this.objectiveText = '跟着星光回家。也可以先打开故事绘本。';
       this.narrate(
         '小王子',
         '正是我想要的！你看，它在盒子里睡着了。靠近气孔，能听见很轻很轻的呼吸。',
-        [{ label: '把这些画收进故事绘本', action: () => this.setBeat('picture-book') }],
+        [{ label: '继续走走', action: () => this.hideDialogue() }],
         'prince',
       );
-      return;
-    }
-
-    if (this.beat === 'picture-book') {
-      this.sahara.setShot('box');
-      this.showBook(2, false);
       return;
     }
 
@@ -390,13 +414,13 @@ export class Chapter1 {
       this.sahara.beginStarFly();
       this.audio.starLift();
       this.audio.setAmbient('stars');
+      this.objectiveText = '跟着星光回家。';
       this.narrate('小王子', '你看，我的星球就在那颗星星的方向。走吧，我带你回家。', [], 'prince');
       return;
     }
 
     if (this.beat === 'done') {
-      this.sahara.setShot('box');
-      this.showBook(2, true);
+      this.objectiveText = '故事还在继续。';
     }
   }
 
@@ -603,6 +627,13 @@ export class Chapter1 {
       this.actionsEl.appendChild(btn);
     }
     this.audio.speak(text, who);
+    this.dialogueOpen = true;
+    this.root.querySelector('.chapter-dialogue')?.classList.remove('hidden');
+  }
+
+  private hideDialogue(): void {
+    this.dialogueOpen = false;
+    this.root.querySelector('.chapter-dialogue')?.classList.add('hidden');
   }
 
   private currentSheepIndex(): number {

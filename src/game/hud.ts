@@ -33,7 +33,9 @@ export class Hud {
   private toastEl: HTMLElement;
   private whisperEl: HTMLElement;
   private hintEl: HTMLElement;
+  private promptEl: HTMLButtonElement;
   private modalEl: HTMLElement;
+  private promptHandler: (() => void) | null = null;
   private floatersEl: HTMLElement;
   private muteBtn: HTMLButtonElement;
   private speechBtn: HTMLButtonElement;
@@ -45,31 +47,31 @@ export class Hud {
     this.root.className = 'hud storybook-hud';
     this.root.innerHTML = `
       <div class="topbar">
-        <div class="brand parchment">
-          <h1 id="brand-title">B612 · 小王子的星球</h1>
-          <p id="brand-copy">拖动星球看日落，点击玫瑰听她说话</p>
+        <div class="brand parchment compact-brand">
           <div class="row switcher">
-            <button id="go-chapter" type="button">第1章 书房</button>
-            <button id="go-chapter2" type="button">第2章 沙漠</button>
+            <button id="go-chapter" type="button">童年书房</button>
+            <button id="go-chapter2" type="button">撒哈拉</button>
             <button id="go-home" type="button">B612</button>
           </div>
         </div>
         <div class="top-actions">
-          <div class="stat parchment compact">
+          <div class="stat parchment compact home-stat">
             <span>星光</span>
             <strong id="starlight">0</strong>
             <span id="rate">每秒 0</span>
           </div>
-          <div class="stat parchment compact">
+          <div class="stat parchment compact home-stat">
             <span>日落</span>
             <strong id="sunsets">0</strong>
-            <span>目标 44 次</span>
+            <span>慢慢看</span>
           </div>
+          <button class="icon-btn" id="open-book" type="button">故事绘本</button>
+          <button class="icon-btn home-only" id="open-travel" type="button">远行</button>
           <button class="icon-btn" id="mute" type="button">声音开</button>
           <button class="icon-btn" id="speech" type="button">语音朗读关</button>
         </div>
       </div>
-      <div class="mid">
+      <div class="mid hidden">
         <div class="side">
           <div class="panel parchment soft-panel">
             <h2 id="rose-title">玫瑰</h2>
@@ -84,20 +86,19 @@ export class Hud {
             <h2>星球手记</h2>
             <p>照料玫瑰，拔幼苗，清火山，看日落。</p>
             <div class="row">
-              <button id="open-travel" type="button">乘候鸟远行</button>
               <button id="open-album" type="button">明信片图鉴</button>
-              <button id="open-book" type="button">故事绘本</button>
               <button id="replay-chapter" type="button">重温第 1 章</button>
               <button id="replay-chapter2" type="button">重温第 2 章</button>
             </div>
           </div>
         </div>
       </div>
-      <div class="dock">
+      <div class="dock hidden">
         <button id="snapshot" type="button">拍一张日落明信片</button>
         <button id="boosts" type="button">星光助力</button>
       </div>
-      <div class="hint parchment" id="hint">拖动星球看日落 · 点击玫瑰浇水 · 点幼苗拔除</div>
+      <div class="hint parchment" id="hint">WASD 行走 · 拖动转镜头 · 靠近发亮处按 E</div>
+      <button class="prompt hidden" id="prompt" type="button">[E / 点击] 互动</button>
       <div class="whisper hidden" id="whisper"></div>
       <div class="toast hidden" id="toast"></div>
       <div class="floaters" id="floaters"></div>
@@ -112,6 +113,7 @@ export class Hud {
     this.toastEl = this.root.querySelector('#toast')!;
     this.whisperEl = this.root.querySelector('#whisper')!;
     this.hintEl = this.root.querySelector('#hint')!;
+    this.promptEl = this.root.querySelector('#prompt')!;
     this.modalEl = this.root.querySelector('#modal')!;
     this.floatersEl = this.root.querySelector('#floaters')!;
     this.muteBtn = this.root.querySelector('#mute')!;
@@ -122,6 +124,7 @@ export class Hud {
     this.root.querySelector('#open-album')!.addEventListener('click', handlers.onOpenAlbum);
     this.root.querySelector('#boosts')!.addEventListener('click', handlers.onOpenBoosts);
     this.root.querySelector('#snapshot')!.addEventListener('click', handlers.onSnapshot);
+    this.promptEl.addEventListener('click', () => this.promptHandler?.());
     this.muteBtn.addEventListener('click', handlers.onMute);
     this.speechBtn.addEventListener('click', handlers.onToggleSpeech);
     this.root.querySelector('#open-book')!.addEventListener('click', handlers.onOpenBook);
@@ -146,18 +149,26 @@ export class Hud {
 
   setView(view: 'chapter1' | 'chapter2' | 'b612', _chapterComplete = false): void {
     this.root.classList.toggle('chapter-mode', view !== 'b612');
-    const title = this.root.querySelector('#brand-title')!;
-    const copy = this.root.querySelector('#brand-copy')!;
-    if (view === 'chapter1') {
-      title.textContent = '第 1 章 · 6 岁的画册与吞象的蟒蛇';
-      copy.textContent = '翻开画册，画出大人们看不懂的画';
-    } else if (view === 'chapter2') {
-      title.textContent = '第 2 章 · 撒哈拉迫降与盒子里的小羊';
-      copy.textContent = '修好飞机，遇见小王子，画一只羊';
-    } else {
-      title.textContent = 'B612 · 小王子的星球';
-      copy.textContent = '拖动星球看日落，点击玫瑰听她说话';
+    const title = this.root.querySelector('#brand-title');
+    const copy = this.root.querySelector('#brand-copy');
+    void title;
+    void copy;
+    this.root.classList.toggle('home-mode', view === 'b612');
+  }
+
+  setObjective(text: string): void {
+    this.hintEl.textContent = text;
+    this.hintEl.classList.remove('hidden');
+  }
+
+  setPrompt(label: string | null, onClick?: () => void): void {
+    this.promptHandler = onClick ?? null;
+    if (!label) {
+      this.promptEl.classList.add('hidden');
+      return;
     }
+    this.promptEl.textContent = label;
+    this.promptEl.classList.remove('hidden');
   }
 
   showHomeGuide(onStart: () => void): void {
@@ -190,14 +201,14 @@ export class Hud {
     }
     this.muteBtn.textContent = state.save.muted ? '声音关' : '声音开';
     this.speechBtn.textContent = state.save.speechEnabled ? '语音朗读开' : '语音朗读关';
-    this.hintEl.classList.toggle('hidden', state.save.onboardingDone);
+    void state.save.onboardingDone;
 
     const travelBtn = this.root.querySelector('#open-travel') as HTMLButtonElement;
     if (state.traveling && state.save.travel.destId) {
       const dest = state.destination(state.save.travel.destId);
       travelBtn.textContent = `${dest.name} · ${formatDuration(state.save.travel.endsAt - now)}`;
     } else {
-      travelBtn.textContent = '乘候鸟远行';
+      travelBtn.textContent = '远行';
     }
   }
 

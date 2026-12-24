@@ -91,7 +91,9 @@ export function createPrince(_gradient?: THREE.Texture): THREE.Group {
   rightBoot.position.x = 0.048;
 
   const leftLeg = mesh(new THREE.CapsuleGeometry(0.028, 0.08, 4, 8), pants, -0.042, 0.12, 0);
+  leftLeg.name = 'leftLeg';
   const rightLeg = mesh(new THREE.CapsuleGeometry(0.028, 0.08, 4, 8), pants, 0.042, 0.12, 0);
+  rightLeg.name = 'rightLeg';
 
   const coatBody = lathe(
     [
@@ -112,8 +114,10 @@ export function createPrince(_gradient?: THREE.Texture): THREE.Group {
 
   const leftArm = mesh(new THREE.CapsuleGeometry(0.024, 0.11, 4, 8), coat, -0.132, 0.29, 0.01);
   leftArm.rotation.z = 0.42;
+  leftArm.name = 'leftArm';
   const rightArm = mesh(new THREE.CapsuleGeometry(0.024, 0.11, 4, 8), coat, 0.132, 0.29, 0.01);
   rightArm.rotation.z = -0.42;
+  rightArm.name = 'rightArm';
   const leftHand = mesh(new THREE.SphereGeometry(0.03, 10, 8), skin, -0.162, 0.205, 0.02);
   const rightHand = mesh(new THREE.SphereGeometry(0.03, 10, 8), skin, 0.162, 0.205, 0.02);
 
@@ -204,6 +208,35 @@ export function createPrince(_gradient?: THREE.Texture): THREE.Group {
     scarfTailB,
   );
   markPick(group, 'prince', 'prince');
+  return group;
+}
+
+function recolorWalker(group: THREE.Group, coat: string, pants: string, scarf: string, hair?: string): void {
+  group.traverse((child) => {
+    const meshChild = child as THREE.Mesh;
+    const material = meshChild.material as THREE.MeshStandardMaterial | undefined;
+    if (!material || !('color' in material)) return;
+    const hex = `#${material.color.getHexString()}`;
+    if (hex === '#3f86b5' || hex === '#2d658c') material.color.set(coat);
+    if (hex === '#3d6a4c') material.color.set(pants);
+    if (hex === '#f2c14e') material.color.set(scarf);
+    if (hair && (hex === '#f0c85a' || hex === '#ffe29a')) material.color.set(hair);
+  });
+}
+
+export function createChild(): THREE.Group {
+  const group = createPrince();
+  group.name = 'child';
+  recolorWalker(group, '#c46a4a', '#5a4638', '#e8d2a0', '#5a3a28');
+  group.scale.setScalar(1.55);
+  return group;
+}
+
+export function createPilot(): THREE.Group {
+  const group = createPrince();
+  group.name = 'pilot';
+  recolorWalker(group, '#6a5340', '#3d4654', '#d8c08a', '#3a2a22');
+  group.scale.setScalar(1.85);
   return group;
 }
 

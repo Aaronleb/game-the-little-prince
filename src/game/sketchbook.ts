@@ -123,6 +123,10 @@ export class Sketchbook {
     this.onSubmit = null;
   }
 
+  isOpen(): boolean {
+    return !this.root.classList.contains('hidden');
+  }
+
   hasInk(): boolean {
     const data = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height).data;
     let ink = 0;

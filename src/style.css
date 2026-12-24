@@ -308,13 +308,82 @@ body,
 
 .hud.chapter-mode .mid,
 .hud.chapter-mode .dock,
-.hud.chapter-mode .stat,
-.hud.chapter-mode .hint {
+.hud.chapter-mode .stat {
   display: none;
 }
 
 .chapter-ui {
   z-index: 4;
+}
+
+.compact-brand {
+  padding: 8px 10px;
+}
+
+.hud .mid,
+.hud .dock {
+  display: none;
+}
+
+.hud.chapter-mode .home-stat,
+.hud.chapter-mode .home-only {
+  display: none;
+}
+
+.prompt {
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  bottom: 86px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(236, 206, 150, 0.45);
+  background: rgba(28, 18, 32, 0.62);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+}
+
+.joystick {
+  position: absolute;
+  left: 18px;
+  bottom: 22px;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  border: 1px solid rgba(236, 206, 150, 0.28);
+  background: rgba(18, 12, 28, 0.28);
+  backdrop-filter: blur(10px);
+  z-index: 8;
+  touch-action: none;
+}
+
+.joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(239, 195, 106, 0.55);
+  transform: translate(-50%, -50%);
+}
+
+.hint {
+  position: absolute;
+  left: 50%;
+  top: auto;
+  bottom: 28px;
+  transform: translateX(-50%);
+  max-width: min(78vw, 460px);
+  text-align: center;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 13px;
+  height: auto;
 }
 
 .chapter-ui .modal {
@@ -347,10 +416,7 @@ body,
 }
 
 .chapter-banner {
-  align-self: center;
-  border-radius: 16px;
-  padding: 10px 14px;
-  text-align: center;
+  display: none;
 }
 
 .speaker {
@@ -436,8 +502,10 @@ body,
 
 .chapter-dialogue {
   border-radius: 18px;
-  padding: 14px;
-  max-width: min(520px, 58vw);
+  padding: 12px 14px;
+  max-width: min(420px, 52vw);
+  align-self: flex-start;
+  margin-top: auto;
 }
 
 .chapter-dialogue p {
@@ -562,11 +630,29 @@ body,
   }
 
   .hint {
-    top: 78px;
+    top: auto;
+    bottom: 118px;
     font-size: 12px;
     max-width: 86vw;
     text-align: center;
     border-radius: 16px;
+  }
+
+  .top-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 58vw;
+  }
+
+  .icon-btn,
+  .switcher button {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  .prompt {
+    bottom: 168px;
+    max-width: 78vw;
   }
 
   .sketch-card {

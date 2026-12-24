@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { createPrince, createSheepBox, paint, softSpriteTexture } from './entities';
+import { createPilot, createPrince, createSheepBox, paint, softSpriteTexture } from './entities';
+import {
+  ExplorerInput,
+  FlatWalker,
+  FollowCamera,
+  makeBeacon,
+  nearestInteractable,
+  raycastGround,
+  type Interactable,
+} from './explorer';
 import { createToonGradient } from './planet';
 import { BloomComposer } from './postfx';
 import { createTwilightSky, type TwilightSky } from './sky';
@@ -96,6 +105,29 @@ export class SaharaScene {
     new THREE.TorusGeometry(0.22, 0.02, 8, 24),
     new THREE.MeshBasicMaterial({ color: '#ffe29a', transparent: true, opacity: 0.85, toneMapped: false }),
   );
+  private sand!: THREE.Mesh;
+  private walker!: FlatWalker;
+  private follow!: FollowCamera;
+  private exploring = true;
+  private paused = false;
+  private interactables: Interactable[] = [];
+  private beacons = new Map<string, THREE.Mesh>();
+  private footprints: THREE.Mesh[] = [];
+  private lastPrint = new THREE.Vector3();
+  private mapProp = new THREE.Group();
+  private canteen = new THREE.Group();
+  private starBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.22, 8, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: '#ffe9a8',
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    }),
+  );
+  private princeHome = new THREE.Vector3(6.9, 0, -5.3);
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -119,7 +151,9 @@ export class SaharaScene {
       0.1,
       160,
     );
-    this.camera.position.copy(SHOTS.drawing.position);
+    this.camera.fov = 54;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(1.2, 3.4, 6.2);
 
     this.sky = createTwilightSky({
       radius: 92,
@@ -132,10 +166,21 @@ export class SaharaScene {
 
     this.buildWorld();
     this.prince = createPrince(this.gradient);
-    this.prince.position.set(1.15, sandHeight(1.15, 0.22), 0.22);
+    this.princeHome.y = sandHeight(this.princeHome.x, this.princeHome.z);
+    this.prince.position.copy(this.princeHome);
     this.prince.scale.setScalar(1.85);
-    this.prince.rotation.y = -0.55;
+    this.prince.rotation.y = 2.4;
     this.scene.add(this.prince);
+
+    const pilot = createPilot();
+    const startX = -0.35;
+    const startZ = 2.15;
+    this.walker = new FlatWalker(pilot, startX, startZ);
+    this.scene.add(pilot);
+    this.scene.add(this.walker.marker);
+    this.follow = new FollowCamera(this.camera, 5.1);
+    this.follow.yaw = 0.2;
+    this.follow.pitch = 0.32;
 
     this.box = createSheepBox(this.gradient, 0);
     this.box.position.set(-0.05, sandHeight(-0.05, 0.18), 0.18);
@@ -173,9 +218,18 @@ export class SaharaScene {
     this.starMarker.position.set(1.8, 5.8, -6.6);
     this.starMarker.visible = false;
     this.scene.add(this.starMarker);
+    this.starBeam.position.set(1.8, 4.2, -6.6);
+    this.starBeam.visible = false;
+    this.scene.add(this.starBeam);
     this.wrenchGlow.rotation.y = Math.PI / 2;
-    this.wrenchGlow.visible = false;
+    this.wrenchGlow.visible = true;
+    this.wrenchGlow.position.set(-1.05, sandHeight(-2.15, -1.25) + 0.62, -0.95);
     this.scene.add(this.wrenchGlow);
+
+    this.mapProp = this.makeMap();
+    this.canteen = this.makeCanteen();
+    this.scene.add(this.mapProp, this.canteen);
+    this.setupInteractables();
 
     this.composer = new BloomComposer(
       this.renderer,
@@ -199,6 +253,8 @@ export class SaharaScene {
     });
 
     window.addEventListener('resize', this.handleResize);
+    this.hat.visible = false;
+    this.easel.visible = false;
     this.setShot('crash');
   }
 
@@ -206,28 +262,131 @@ export class SaharaScene {
     this.canvas.style.display = active ? 'block' : 'none';
   }
 
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  resetExplore(): void {
+    this.exploring = true;
+    this.walker.position.set(-0.35, 0, 2.15);
+    this.walker.clickTarget = null;
+    this.prince.position.copy(this.princeHome);
+    this.box.visible = false;
+    this.boxMarker.visible = false;
+    this.starMarker.visible = false;
+    this.starBeam.visible = false;
+    this.setInteractEnabled('box', false);
+    this.setInteractEnabled('star', false);
+    this.setInteractEnabled('prince', true);
+  }
+
+  setInteractEnabled(id: string, enabled: boolean): void {
+    const item = this.interactables.find((entry) => entry.id === id);
+    if (item) item.enabled = enabled;
+    const beacon = this.beacons.get(id);
+    if (beacon) beacon.visible = enabled;
+  }
+
+  nearest(): Interactable | null {
+    return nearestInteractable(this.interactables, this.walker.position);
+  }
+
+  playerPosition(): THREE.Vector3 {
+    return this.walker.position.clone();
+  }
+
+  clickWorld(clientX: number, clientY: number): void {
+    const hit = raycastGround(this.canvas, this.camera, clientX, clientY, [this.sand]);
+    if (hit) this.walker.setClickTarget(hit);
+  }
+
+  showBox(): void {
+    this.box.visible = true;
+    this.box.position.set(this.prince.position.x - 0.7, sandHeight(this.prince.position.x - 0.7, this.prince.position.z + 0.35), this.prince.position.z + 0.35);
+    this.boxMarker.position.set(this.box.position.x, this.box.position.y + 0.05, this.box.position.z);
+    this.boxMarker.visible = this.holes < 3;
+    this.setInteractEnabled('box', true);
+    const boxItem = this.interactables.find((item) => item.id === 'box');
+    if (boxItem) boxItem.position.set(this.box.position.x, 0, this.box.position.z);
+  }
+
+  bringPrinceNear(): void {
+    const x = this.walker.position.x + 1.1;
+    const z = this.walker.position.z - 0.4;
+    this.prince.position.set(x, sandHeight(x, z), z);
+    const princeItem = this.interactables.find((item) => item.id === 'prince');
+    if (princeItem) princeItem.position.set(x, 0, z);
+  }
+
+  showStarBeam(): void {
+    this.starMarker.visible = true;
+    this.starBeam.visible = true;
+    this.setInteractEnabled('star', true);
+    this.dusk = 1;
+  }
+
+  updateExplore(dt: number, time: number, input: ExplorerInput): void {
+    if (!this.exploring) return;
+    const orbit = input.consumeOrbit();
+    const before = this.walker.position.clone();
+    this.walker.update({
+      dt,
+      time,
+      axis: this.paused ? { x: 0, z: 0 } : input.axis(),
+      hop: !this.paused && input.consumeHop(),
+      cameraForward: this.follow.facing(),
+      sampleY: (x, z) => sandHeight(x, z),
+      collide: (x, z) => {
+        const len = Math.hypot(x, z);
+        if (len > 16) return { x: (x / len) * 16, z: (z / len) * 16 };
+        return { x, z };
+      },
+      walkSpeed: 3.15,
+    });
+    if (this.walker.position.distanceTo(this.lastPrint) > 0.42 && this.walker.speed > 0.4) {
+      this.spawnFootprint(this.walker.position);
+      this.lastPrint.copy(this.walker.position);
+    }
+    const target = this.walker.position.clone();
+    target.y += 0.7;
+    this.follow.update(target, dt, this.paused ? 0 : orbit.x, this.paused ? 0 : orbit.y, sandHeight(this.camera.position.x, this.camera.position.z) + 0.85);
+    this.camera.position.y = Math.max(this.camera.position.y, sandHeight(this.camera.position.x, this.camera.position.z) + 0.7);
+    for (const print of this.footprints) {
+      const mat = print.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.max(0, mat.opacity - dt * 0.18);
+      print.visible = mat.opacity > 0.02;
+    }
+    const princeItem = this.interactables.find((item) => item.id === 'prince');
+    if (princeItem) princeItem.position.set(this.prince.position.x, 0, this.prince.position.z);
+    const princeBeacon = this.beacons.get('prince');
+    if (princeBeacon) {
+      princeBeacon.position.set(this.prince.position.x, this.prince.position.y + 1.35, this.prince.position.z);
+      princeBeacon.userData.baseY = this.prince.position.y + 1.35;
+    }
+    for (const beacon of this.beacons.values()) {
+      if (!beacon.visible) continue;
+      beacon.position.y = (beacon.userData.baseY as number) + Math.sin(time * 2.4) * 0.06;
+    }
+    void before;
+  }
+
   setShot(shot: SaharaShot): void {
     this.shot = shot;
-    this.easel.visible = shot === 'drawing';
-    this.hat.visible = shot === 'hat' || shot === 'xray';
-    this.plane.visible = shot === 'crash' || shot === 'meet' || shot === 'box' || shot === 'starfly';
-    this.lantern.visible = this.plane.visible;
-    this.prince.visible = shot === 'meet' || shot === 'box' || shot === 'starfly';
-    if (shot === 'box') this.prince.position.set(0.95, sandHeight(0.95, 0.02), 0.02);
-    else if (shot === 'starfly') this.prince.position.set(0.55, sandHeight(0.55, 0.2), 0.2);
-    else this.prince.position.set(1.15, sandHeight(1.15, 0.22), 0.22);
-    this.box.visible = shot === 'box';
-    this.boxMarker.visible = shot === 'box' && this.holes < 3;
-    this.smoke.visible = shot === 'crash' || shot === 'meet';
-    this.starMarker.visible = shot === 'starfly';
-    this.wrenchGlow.visible = shot === 'crash';
-    if (shot === 'crash') {
-      this.wrenchGlow.position.set(-1.05, sandHeight(-2.15, -1.25) + 0.62, -0.95);
-      this.dusk = Math.max(this.dusk, 0.22);
+    this.easel.visible = false;
+    this.hat.visible = false;
+    this.plane.visible = true;
+    this.lantern.visible = true;
+    this.prince.visible = true;
+    this.smoke.visible = true;
+    this.wrenchGlow.visible = shot !== 'starfly';
+    if (shot === 'box') this.showBox();
+    if (shot === 'starfly') {
+      this.showStarBeam();
+      this.exploring = false;
+    } else {
+      this.exploring = true;
     }
-    if (shot === 'starfly') this.dusk = 1;
     if (shot !== 'meet' && shot !== 'box') this.card.visible = false;
-    if (shot !== 'xray') this.xray = 0;
     if (shot === 'meet' || shot === 'box') this.setPrinceMood('idle');
   }
 
@@ -290,12 +449,11 @@ export class SaharaScene {
   }
 
   pickBox(clientX: number, clientY: number): boolean {
-    if (this.shot !== 'box') return false;
+    if (!this.box.visible) return false;
     return this.pickObject(clientX, clientY, this.box);
   }
 
   pickPlane(clientX: number, clientY: number): boolean {
-    if (this.shot !== 'crash') return false;
     return this.pickObject(clientX, clientY, this.plane) || this.pickObject(clientX, clientY, this.wrenchGlow);
   }
 
@@ -308,11 +466,13 @@ export class SaharaScene {
   }
 
   update(dt: number, time: number): void {
-    const target = SHOTS[this.shot];
-    const camSpeed = this.shot === 'starfly' ? 0.35 : 1;
-    this.camera.position.lerp(target.position, 1 - Math.pow(0.001, dt * camSpeed));
-    this.look.lerp(target.look, 1 - Math.pow(0.001, dt * camSpeed));
-    this.camera.lookAt(this.look);
+    if (!this.exploring) {
+      const target = SHOTS[this.shot];
+      const camSpeed = this.shot === 'starfly' ? 0.35 : 1;
+      this.camera.position.lerp(target.position, 1 - Math.pow(0.001, dt * camSpeed));
+      this.look.lerp(target.look, 1 - Math.pow(0.001, dt * camSpeed));
+      this.camera.lookAt(this.look);
+    }
 
     if (this.shot === 'crash' || this.shot === 'starfly') {
       this.dusk = Math.min(1, this.dusk + dt * (this.shot === 'starfly' ? 0.35 : 0.18));
@@ -402,7 +562,7 @@ export class SaharaScene {
         rotX = -0.25;
       }
       this.prince.position.y = y;
-      this.prince.rotation.set(rotX, rotY, rotZ);
+      this.prince.rotation.set(rotX, this.exploring ? this.prince.rotation.y : rotY, rotZ);
       const scarf = this.prince.getObjectByName('scarfTail');
       const scarfB = this.prince.getObjectByName('scarfTailB');
       if (scarf) scarf.rotation.x = 0.2 + Math.sin(time * (this.mood === 'joy' ? 9 : 4.4)) * 0.42;
@@ -480,6 +640,8 @@ export class SaharaScene {
     const sand = new THREE.Mesh(sandGeo, sandMat);
     sand.rotation.x = -Math.PI / 2;
     sand.receiveShadow = true;
+    sand.name = 'saharaSand';
+    this.sand = sand;
     this.scene.add(sand);
 
     const farGeo = new THREE.PlaneGeometry(120, 36, 48, 16);
@@ -555,6 +717,79 @@ export class SaharaScene {
     this.plane.rotation.z = -0.1;
     this.plane.rotation.x = 0.06;
     this.scene.add(this.plane);
+  }
+
+  private setupInteractables(): void {
+    const planePos = new THREE.Vector3(-2.35, 0, -1.35);
+    const lanternPos = new THREE.Vector3(-1.55, 0, -0.55);
+    this.interactables = [
+      { id: 'plane', label: '[E / 点击] 查看故障发动机', position: planePos, radius: 2.1, enabled: true },
+      { id: 'lantern', label: '[E / 点击] 看看营地灯', position: lanternPos, radius: 1.5, enabled: true },
+      { id: 'map', label: '[E / 点击] 展开飞行地图', position: new THREE.Vector3(-1.15, 0, 0.15), radius: 1.35, enabled: true },
+      { id: 'canteen', label: '[E / 点击] 拿起水壶', position: new THREE.Vector3(-0.85, 0, -0.35), radius: 1.25, enabled: true },
+      { id: 'prince', label: '[E / 点击] 和小王子说话', position: new THREE.Vector3(this.princeHome.x, 0, this.princeHome.z), radius: 2.2, enabled: true },
+      { id: 'box', label: '[E / 点击] 在木盒上点气孔', position: new THREE.Vector3(-0.05, 0, 0.18), radius: 1.6, enabled: false },
+      { id: 'star', label: '[E / 点击] 跟着星光回家', position: new THREE.Vector3(1.8, 0, -6.6), radius: 2.4, enabled: false },
+    ];
+    const spots: Array<[string, THREE.Vector3]> = [
+      ['plane', new THREE.Vector3(-2.35, sandHeight(-2.35, -1.35) + 1.15, -1.35)],
+      ['lantern', new THREE.Vector3(-1.55, sandHeight(-1.55, -0.55) + 0.85, -0.55)],
+      ['map', new THREE.Vector3(-1.15, sandHeight(-1.15, 0.15) + 0.35, 0.15)],
+      ['canteen', new THREE.Vector3(-0.85, sandHeight(-0.85, -0.35) + 0.4, -0.35)],
+      ['prince', new THREE.Vector3(this.princeHome.x, this.princeHome.y + 1.35, this.princeHome.z)],
+      ['box', new THREE.Vector3(-0.05, sandHeight(-0.05, 0.18) + 0.55, 0.18)],
+      ['star', new THREE.Vector3(1.8, sandHeight(1.8, -6.6) + 1.2, -6.6)],
+    ];
+    for (const [id, pos] of spots) {
+      const beacon = makeBeacon();
+      beacon.position.copy(pos);
+      beacon.userData.baseY = pos.y;
+      beacon.visible = id !== 'box' && id !== 'star';
+      this.scene.add(beacon);
+      this.beacons.set(id, beacon);
+    }
+  }
+
+  private spawnFootprint(pos: THREE.Vector3): void {
+    const print = new THREE.Mesh(
+      new THREE.CircleGeometry(0.12, 10),
+      new THREE.MeshBasicMaterial({ color: '#c48a4a', transparent: true, opacity: 0.28, depthWrite: false }),
+    );
+    print.rotation.x = -Math.PI / 2;
+    print.position.set(pos.x, sandHeight(pos.x, pos.z) + 0.03, pos.z);
+    this.scene.add(print);
+    this.footprints.push(print);
+    if (this.footprints.length > 36) {
+      const old = this.footprints.shift();
+      if (old) this.scene.remove(old);
+    }
+    const puff = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 8, 6),
+      new THREE.MeshBasicMaterial({ color: '#f0c27a', transparent: true, opacity: 0.28, depthWrite: false }),
+    );
+    puff.position.set(pos.x, sandHeight(pos.x, pos.z) + 0.08, pos.z);
+    this.scene.add(puff);
+    window.setTimeout(() => this.scene.remove(puff), 420);
+  }
+
+  private makeMap(): THREE.Group {
+    const group = new THREE.Group();
+    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.38), paint('#f3e2bc', { roughness: 0.9 }));
+    paper.rotation.x = -Math.PI / 2;
+    paper.rotation.z = 0.3;
+    group.add(paper);
+    group.position.set(-1.15, sandHeight(-1.15, 0.15) + 0.03, 0.15);
+    return group;
+  }
+
+  private makeCanteen(): THREE.Group {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.18, 12), paint('#6a7a58', { roughness: 0.55 }));
+    body.rotation.z = Math.PI / 2;
+    body.position.y = 0.08;
+    group.add(body);
+    group.position.set(-0.85, sandHeight(-0.85, -0.35), -0.35);
+    return group;
   }
 
   private makeLantern(): THREE.Group {
