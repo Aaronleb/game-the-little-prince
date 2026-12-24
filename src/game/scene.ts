@@ -25,12 +25,14 @@ import {
 import { clamp, sphericalToVector } from './math';
 import {
   createAtmosphere,
+  createCloudWisps,
   createPlanet,
-  createStarfield,
   createStarlightParticles,
   createToonGradient,
   surfaceRadiusAt,
 } from './planet';
+import { BloomComposer } from './postfx';
+import { createTwilightSky, type TwilightSky } from './sky';
 import type { GameState } from './state';
 import type { PickHit } from './types';
 
@@ -45,11 +47,14 @@ export class PlanetScene {
   readonly canvas: HTMLCanvasElement;
 
   private controls: OrbitControls;
+  private composer: BloomComposer;
+  private sky: TwilightSky;
+  private clouds: THREE.Group;
   private gradient = createToonGradient();
   private planet: THREE.Mesh;
-  private stars: THREE.Points;
   private starlight: THREE.Points;
   private sunLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
   private sunVisual: THREE.Group;
   private prince: THREE.Group;
   private rose: THREE.Group;
@@ -83,7 +88,7 @@ export class PlanetScene {
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
@@ -100,6 +105,8 @@ export class PlanetScene {
       120,
     );
     this.camera.position.set(1.6, 1.55, 7.3);
+    this.camera.far = 160;
+    this.camera.updateProjectionMatrix();
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
@@ -113,23 +120,33 @@ export class PlanetScene {
     this.controls.zoomSpeed = 0.7;
     this.controls.target.set(0, 0, 0);
 
-    const { sky, stars } = createStarfield();
-    this.stars = stars;
-    this.scene.add(sky, stars);
+    this.sky = createTwilightSky({
+      radius: 96,
+      sunDirection: new THREE.Vector3(0.82, 0.18, 0.28),
+      night: 0.78,
+      sunDisc: false,
+      starCount: 1800,
+    });
+    this.scene.add(this.sky.group);
 
     this.planet = createPlanet(this.gradient);
     this.scene.add(this.planet);
     this.scene.add(createAtmosphere());
+    this.clouds = createCloudWisps();
+    this.scene.add(this.clouds);
 
     this.starlight = createStarlightParticles();
     this.scene.add(this.starlight);
 
-    const hemi = new THREE.HemisphereLight('#f6dfc0', '#5a3428', 0.78);
+    const hemi = new THREE.HemisphereLight('#d7c4ff', '#6a3a32', 0.7);
     this.scene.add(hemi);
-    const fill = new THREE.AmbientLight('#6a4a58', 0.18);
+    const fill = new THREE.AmbientLight('#6a4a78', 0.16);
     this.scene.add(fill);
 
-    this.sunLight = new THREE.DirectionalLight('#ffd089', 1.7);
+    this.sunLight = new THREE.DirectionalLight('#ffd089', 1.85);
+    this.rimLight = new THREE.DirectionalLight('#b9a6ff', 0.72);
+    this.rimLight.position.set(-5, 2.2, -4);
+    this.scene.add(this.rimLight);
     this.sunLight.position.set(6, 1.4, 2);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -160,6 +177,14 @@ export class PlanetScene {
       this.scene.add(bird);
     }
 
+    this.composer = new BloomComposer(
+      this.renderer,
+      this.scene,
+      this.camera,
+      container.clientWidth,
+      container.clientHeight,
+    );
+
     window.addEventListener('resize', this.handleResize);
   }
 
@@ -167,6 +192,7 @@ export class PlanetScene {
     this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.composer.setSize(width, height, this.renderer.getPixelRatio());
   }
 
   pick(clientX: number, clientY: number): PickHit | null {
@@ -229,15 +255,16 @@ export class PlanetScene {
     this.updateSmoke(time);
     this.rose.scale.lerp(new THREE.Vector3(1.2, 1.2, 1.2), 0.12);
 
-    const starMat = this.stars.material as THREE.ShaderMaterial;
-    starMat.uniforms.time.value = time;
+    this.sky.update(time);
+    this.sky.setSunDirection(this.sunLight.position);
+    this.updateClouds(time);
     const lightMat = this.starlight.material as THREE.ShaderMaterial;
     lightMat.uniforms.time.value = time;
   }
 
   render(): void {
     this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
     this.detectSunset();
   }
 
@@ -247,7 +274,7 @@ export class PlanetScene {
   }
 
   captureFrame(): HTMLCanvasElement {
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
     const copy = document.createElement('canvas');
     copy.width = this.canvas.width;
     copy.height = this.canvas.height;
@@ -431,6 +458,17 @@ export class PlanetScene {
     const z = Math.sin(angle) * 7.2;
     this.sunLight.position.set(x, y, z);
     this.sunVisual.position.set(x * 1.15, y * 1.15, z * 1.15);
+    this.rimLight.position.set(-x * 0.7, 2.4, -z * 0.7);
+  }
+
+  private updateClouds(time: number): void {
+    for (const child of this.clouds.children) {
+      const wisp = child as THREE.Mesh;
+      const orbit = (wisp.userData.orbit as number) + time * (wisp.userData.speed as number);
+      const radius = wisp.userData.radius as number;
+      wisp.position.set(Math.cos(orbit) * radius, (wisp.userData.height as number) + Math.sin(time * 0.4 + orbit) * 0.04, Math.sin(orbit) * radius);
+      wisp.lookAt(0, wisp.position.y, 0);
+    }
   }
 
   private detectSunset(): void {

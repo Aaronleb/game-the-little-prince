@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createPrince, createSheepBox, paint, softSpriteTexture } from './entities';
 import { createToonGradient } from './planet';
+import { BloomComposer } from './postfx';
+import { createTwilightSky, type TwilightSky } from './sky';
 
 export type SaharaShot = 'drawing' | 'hat' | 'xray' | 'crash' | 'meet' | 'box' | 'starfly';
 export type PrinceMood = 'idle' | 'inspect' | 'reject' | 'joy' | 'point' | 'wave';
@@ -11,32 +13,46 @@ interface CamShot {
 }
 
 const SHOTS: Record<SaharaShot, CamShot> = {
-  drawing: { position: new THREE.Vector3(0.2, 1.7, 4.8), look: new THREE.Vector3(0, 0.85, -0.4) },
-  hat: { position: new THREE.Vector3(0.35, 0.95, 3.5), look: new THREE.Vector3(0, 0.78, 0) },
-  xray: { position: new THREE.Vector3(0.2, 0.9, 2.9), look: new THREE.Vector3(0, 0.78, 0) },
-  crash: { position: new THREE.Vector3(-0.4, 1.5, 4.4), look: new THREE.Vector3(-0.7, 0.55, -0.2) },
-  meet: { position: new THREE.Vector3(1.55, 1.45, 4.1), look: new THREE.Vector3(0.05, 0.75, -0.2) },
-  box: { position: new THREE.Vector3(0.1, 1.35, 3.15), look: new THREE.Vector3(0.12, 0.55, 0.1) },
-  starfly: { position: new THREE.Vector3(0.2, 8.5, 3.2), look: new THREE.Vector3(0.4, 6.2, -4) },
+  drawing: { position: new THREE.Vector3(3.4, 4.15, 11.2), look: new THREE.Vector3(-0.6, 2.85, -3.6) },
+  hat: { position: new THREE.Vector3(0.45, 1.35, 3.7), look: new THREE.Vector3(0, 0.92, 0) },
+  xray: { position: new THREE.Vector3(0.25, 1.25, 3.05), look: new THREE.Vector3(0, 0.9, 0) },
+  crash: { position: new THREE.Vector3(0.7, 3.35, 7.1), look: new THREE.Vector3(-1.7, 1.55, -1.7) },
+  meet: { position: new THREE.Vector3(2.85, 3.25, 7.2), look: new THREE.Vector3(-0.7, 1.55, -1.15) },
+  box: { position: new THREE.Vector3(1.15, 2.75, 5.35), look: new THREE.Vector3(-0.35, 1.15, -0.35) },
+  starfly: { position: new THREE.Vector3(0.2, 9.2, 3.4), look: new THREE.Vector3(0.4, 7.1, -5.2) },
 };
 
-function sandHeight(x: number, z: number): number {
-  const ridge = (cx: number, cz: number, w: number, d: number, h: number, rot: number) => {
-    const dx = x - cx;
-    const dz = z - cz;
-    const lx = dx * Math.cos(rot) + dz * Math.sin(rot);
-    const lz = -dx * Math.sin(rot) + dz * Math.cos(rot);
-    return h * Math.exp(-(lx * lx) / w - (lz * lz) / d);
-  };
+const SUN_DIR = new THREE.Vector3(-0.62, 0.18, -0.76).normalize();
+
+function ridge(x: number, z: number, cx: number, cz: number, w: number, d: number, h: number, rot: number): number {
+  const dx = x - cx;
+  const dz = z - cz;
+  const lx = dx * Math.cos(rot) + dz * Math.sin(rot);
+  const lz = -dx * Math.sin(rot) + dz * Math.cos(rot);
+  return h * Math.exp(-(lx * lx) / w - (lz * lz) / d);
+}
+
+function ridgeWave(x: number, z: number, freq: number, amp: number, phase: number, warp: number): number {
+  const bent = x + Math.sin(z * warp + phase) * 2.4;
+  const s = Math.sin(bent * freq + z * freq * 0.35 + phase);
+  const crest = Math.pow(Math.max(0, s), 1.55);
+  return crest * amp;
+}
+
+export function sandHeight(x: number, z: number): number {
   const dunes =
-    ridge(-6.2, -5.6, 14, 6, 2.1, 0.28) +
-    ridge(6.8, -5.2, 15, 5.5, 2.25, -0.22) +
-    ridge(0.2, -9.4, 22, 7, 2.6, 0.02) +
-    ridge(-5.2, 6.8, 10, 4.5, 1.4, 0.55) +
-    ridge(5.8, 6.2, 9, 4, 1.2, -0.4);
-  const ripple = Math.sin(x * 0.48) * 0.04 + Math.cos(z * 0.36) * 0.035;
-  const flatten = THREE.MathUtils.smoothstep(Math.hypot(x, z * 0.7), 2.8, 6.4);
-  return (dunes + ripple) * (0.04 + 0.96 * flatten);
+    ridgeWave(x, z, 0.105, 2.55, 0.2, 0.07) +
+    ridgeWave(x, z, 0.168, 1.45, 1.8, 0.11) +
+    ridgeWave(x * 0.72 + z * 0.28, z, 0.24, 0.72, 0.6, 0.16) +
+    ridge(x, z, -8.2, -7.4, 18, 8, 2.2, 0.34) +
+    ridge(x, z, 8.6, -6.6, 20, 7.2, 2.35, -0.28) +
+    ridge(x, z, 0.2, -13.4, 28, 9, 2.8, 0.02) +
+    ridge(x, z, -2.4, -1.55, 6.4, 3.6, 1.05, 0.42);
+  const ripple = Math.sin(x * 0.72) * 0.03 + Math.cos(z * 0.58) * 0.025;
+  const flatten = THREE.MathUtils.smoothstep(Math.hypot(x * 0.85, z * 0.7), 1.4, 4.8);
+  const pad = 1 - THREE.MathUtils.smoothstep(Math.hypot(x + 2.35, z + 1.45), 0.7, 2.1);
+  const height = (dunes + ripple) * (0.34 + 0.66 * flatten) + 0.12;
+  return THREE.MathUtils.lerp(height, height * 0.72 + 0.55, pad * 0.55);
 }
 
 export class SaharaScene {
@@ -45,12 +61,16 @@ export class SaharaScene {
   readonly scene = new THREE.Scene();
   readonly canvas: HTMLCanvasElement;
 
+  private composer: BloomComposer;
+  private sky: TwilightSky;
   private gradient = createToonGradient();
   private hat = new THREE.Group();
   private elephant = new THREE.Group();
   private easel = new THREE.Group();
   private prince: THREE.Group;
   private plane = new THREE.Group();
+  private lantern = new THREE.Group();
+  private dust: THREE.Points;
   private box: THREE.Group;
   private boxMarker: THREE.Mesh;
   private smoke: THREE.Points;
@@ -66,20 +86,16 @@ export class SaharaScene {
   private pointer = new THREE.Vector2();
   private mood: PrinceMood = 'idle';
   private moodUntil = 0;
-  private dusk = 0;
+  private dusk = 0.12;
+  private lanternLight: THREE.PointLight;
   private starMarker = new THREE.Mesh(
-    new THREE.SphereGeometry(0.12, 12, 10),
-    new THREE.MeshBasicMaterial({ color: '#ffe9a8' }),
+    new THREE.SphereGeometry(0.14, 12, 10),
+    new THREE.MeshBasicMaterial({ color: '#ffe9a8', toneMapped: false }),
   );
   private wrenchGlow = new THREE.Mesh(
     new THREE.TorusGeometry(0.22, 0.02, 8, 24),
-    new THREE.MeshBasicMaterial({ color: '#ffe29a', transparent: true, opacity: 0.85 }),
+    new THREE.MeshBasicMaterial({ color: '#ffe29a', transparent: true, opacity: 0.85, toneMapped: false }),
   );
-  private skyUniforms: {
-    top: { value: THREE.Color };
-    mid: { value: THREE.Color };
-    bot: { value: THREE.Color };
-  } | null = null;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -87,7 +103,7 @@ export class SaharaScene {
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
@@ -97,28 +113,42 @@ export class SaharaScene {
     this.canvas.style.touchAction = 'none';
     container.appendChild(this.canvas);
 
-    this.camera = new THREE.PerspectiveCamera(40, container.clientWidth / Math.max(1, container.clientHeight), 0.1, 80);
+    this.camera = new THREE.PerspectiveCamera(
+      42,
+      container.clientWidth / Math.max(1, container.clientHeight),
+      0.1,
+      160,
+    );
     this.camera.position.copy(SHOTS.drawing.position);
+
+    this.sky = createTwilightSky({
+      radius: 92,
+      sunDirection: SUN_DIR,
+      night: 0.16,
+      sunDisc: true,
+      starCount: 1500,
+    });
+    this.scene.add(this.sky.group);
 
     this.buildWorld();
     this.prince = createPrince(this.gradient);
-    this.prince.position.set(1.05, sandHeight(1.05, 0.28), 0.28);
+    this.prince.position.set(1.15, sandHeight(1.15, 0.22), 0.22);
     this.prince.scale.setScalar(1.85);
     this.prince.rotation.y = -0.55;
     this.scene.add(this.prince);
 
     this.box = createSheepBox(this.gradient, 0);
-    this.box.position.set(-0.15, sandHeight(-0.15, 0.25), 0.25);
+    this.box.position.set(-0.05, sandHeight(-0.05, 0.18), 0.18);
     this.box.scale.setScalar(2.15);
     this.box.visible = false;
     this.scene.add(this.box);
 
     this.boxMarker = new THREE.Mesh(
       new THREE.TorusGeometry(0.42, 0.025, 8, 28),
-      new THREE.MeshBasicMaterial({ color: '#ffe29a', transparent: true, opacity: 0.9 }),
+      new THREE.MeshBasicMaterial({ color: '#ffe29a', transparent: true, opacity: 0.9, toneMapped: false }),
     );
     this.boxMarker.rotation.x = Math.PI / 2;
-    this.boxMarker.position.set(-0.15, 0.04, 0.25);
+    this.boxMarker.position.set(-0.05, sandHeight(-0.05, 0.18) + 0.05, 0.18);
     this.boxMarker.visible = false;
     this.scene.add(this.boxMarker);
 
@@ -133,12 +163,27 @@ export class SaharaScene {
     this.smoke = this.makeSmoke();
     this.scene.add(this.smoke);
 
-    this.starMarker.position.set(1.8, 5.4, -6.2);
+    this.dust = this.makeDust();
+    this.scene.add(this.dust);
+
+    this.lantern = this.makeLantern();
+    this.scene.add(this.lantern);
+    this.lanternLight = this.lantern.getObjectByName('lanternLight') as THREE.PointLight;
+
+    this.starMarker.position.set(1.8, 5.8, -6.6);
     this.starMarker.visible = false;
     this.scene.add(this.starMarker);
     this.wrenchGlow.rotation.y = Math.PI / 2;
     this.wrenchGlow.visible = false;
     this.scene.add(this.wrenchGlow);
+
+    this.composer = new BloomComposer(
+      this.renderer,
+      this.scene,
+      this.camera,
+      container.clientWidth,
+      container.clientHeight,
+    );
 
     this.canvas.addEventListener('pointerdown', (event) => {
       this.dragging = true;
@@ -166,18 +211,19 @@ export class SaharaScene {
     this.easel.visible = shot === 'drawing';
     this.hat.visible = shot === 'hat' || shot === 'xray';
     this.plane.visible = shot === 'crash' || shot === 'meet' || shot === 'box' || shot === 'starfly';
+    this.lantern.visible = this.plane.visible;
     this.prince.visible = shot === 'meet' || shot === 'box' || shot === 'starfly';
-    if (shot === 'box') this.prince.position.set(0.85, sandHeight(0.85, 0.05), 0.05);
+    if (shot === 'box') this.prince.position.set(0.95, sandHeight(0.95, 0.02), 0.02);
     else if (shot === 'starfly') this.prince.position.set(0.55, sandHeight(0.55, 0.2), 0.2);
-    else this.prince.position.set(1.05, sandHeight(1.05, 0.28), 0.28);
+    else this.prince.position.set(1.15, sandHeight(1.15, 0.22), 0.22);
     this.box.visible = shot === 'box';
     this.boxMarker.visible = shot === 'box' && this.holes < 3;
     this.smoke.visible = shot === 'crash' || shot === 'meet';
     this.starMarker.visible = shot === 'starfly';
     this.wrenchGlow.visible = shot === 'crash';
     if (shot === 'crash') {
-      this.wrenchGlow.position.set(-0.35, sandHeight(-1.15, -0.35) + 0.55, -0.1);
-      this.dusk = Math.max(this.dusk, 0.2);
+      this.wrenchGlow.position.set(-1.05, sandHeight(-2.15, -1.25) + 0.62, -0.95);
+      this.dusk = Math.max(this.dusk, 0.22);
     }
     if (shot === 'starfly') this.dusk = 1;
     if (shot !== 'meet' && shot !== 'box') this.card.visible = false;
@@ -233,7 +279,7 @@ export class SaharaScene {
     if (this.holes >= 3) return this.holes;
     const hole = new THREE.Mesh(
       new THREE.CircleGeometry(0.03, 16),
-      new THREE.MeshBasicMaterial({ color: '#ffe6a0' }),
+      new THREE.MeshBasicMaterial({ color: '#fff1c2', toneMapped: false }),
     );
     hole.position.set(-0.09 + this.holes * 0.09, 0.15, 0.138);
     hole.name = `hole-${this.holes}`;
@@ -271,17 +317,20 @@ export class SaharaScene {
     if (this.shot === 'crash' || this.shot === 'starfly') {
       this.dusk = Math.min(1, this.dusk + dt * (this.shot === 'starfly' ? 0.35 : 0.18));
     } else if (this.shot === 'meet' || this.shot === 'box') {
-      this.dusk = Math.min(0.55, Math.max(0.25, this.dusk));
+      this.dusk = Math.min(0.48, Math.max(0.22, this.dusk));
     } else {
-      this.dusk = Math.max(0, this.dusk - dt * 0.2);
+      this.dusk = Math.max(0.1, this.dusk - dt * 0.2);
     }
-    if (this.skyUniforms) {
-      this.skyUniforms.top.value.copy(new THREE.Color('#4a3568').lerp(new THREE.Color('#0c1028'), this.dusk));
-      this.skyUniforms.mid.value.copy(new THREE.Color('#f0a06e').lerp(new THREE.Color('#3a2a58'), this.dusk * 0.85));
-      this.skyUniforms.bot.value.copy(new THREE.Color('#ffe2b0').lerp(new THREE.Color('#1a1430'), this.dusk * 0.7));
-    }
+
+    this.sky.setNight(0.22 + this.dusk * 0.7);
+    this.sky.setSunDirection(SUN_DIR.clone().setY(0.18 - this.dusk * 0.16));
+    this.sky.update(time);
+
     if (this.scene.fog) {
-      (this.scene.fog as THREE.Fog).color.copy(new THREE.Color('#e8b07a').lerp(new THREE.Color('#1a1438'), this.dusk));
+      (this.scene.fog as THREE.FogExp2).color.copy(
+        new THREE.Color('#d4846a').lerp(new THREE.Color('#2a1a3c'), this.dusk),
+      );
+      (this.scene.fog as THREE.FogExp2).density = 0.014 + this.dusk * 0.008;
     }
 
     if (this.xray > 0 && this.xray < 1) this.xray = Math.min(1, this.xray + dt * 0.7);
@@ -300,7 +349,7 @@ export class SaharaScene {
 
     this.box.rotation.y = this.boxSpin;
     const glow = this.box.getObjectByName('boxGlow') as THREE.PointLight | undefined;
-    if (glow) glow.intensity = this.holes >= 3 ? 0.4 + Math.sin(time * 2.4) * 0.18 : 0.12;
+    if (glow) glow.intensity = this.holes >= 3 ? 0.85 + Math.sin(time * 2.4) * 0.28 : 0.18;
     if (this.boxMarker.visible) {
       const pulse = 1 + Math.sin(time * 3.2) * 0.08;
       this.boxMarker.scale.setScalar(pulse);
@@ -320,6 +369,14 @@ export class SaharaScene {
       this.starMarker.scale.setScalar(1 + Math.sin(time * 4) * 0.18);
     }
 
+    if (this.lantern.visible) {
+      this.lanternLight.intensity = 1.55 + Math.sin(time * 3.1) * 0.22;
+      const flame = this.lantern.getObjectByName('lanternFlame');
+      if (flame) flame.scale.setScalar(1 + Math.sin(time * 7.2) * 0.08);
+    }
+
+    this.updateDust(time);
+
     const now = time;
     if (now > this.moodUntil && this.mood !== 'idle' && this.mood !== 'point') {
       this.mood = 'idle';
@@ -336,7 +393,7 @@ export class SaharaScene {
         rotY = -0.35 + Math.sin(time * 2) * 0.08;
       } else if (this.mood === 'reject') {
         rotZ = Math.sin(time * 10) * 0.18;
-        this.prince.position.x = 1.05 + Math.sin(time * 8) * 0.04;
+        this.prince.position.x = 1.15 + Math.sin(time * 8) * 0.04;
       } else if (this.mood === 'joy') {
         y = baseY + 0.08 + Math.abs(Math.sin(time * 8)) * 0.12;
         rotY = -0.55 + Math.sin(time * 6) * 0.25;
@@ -348,27 +405,28 @@ export class SaharaScene {
       this.prince.rotation.set(rotX, rotY, rotZ);
       const scarf = this.prince.getObjectByName('scarfTail');
       const scarfB = this.prince.getObjectByName('scarfTailB');
-      if (scarf) scarf.rotation.x = 0.2 + Math.sin(time * (this.mood === 'joy' ? 9 : 4)) * 0.35;
-      if (scarfB) scarfB.rotation.x = Math.sin(time * (this.mood === 'joy' ? 10 : 5) + 0.6) * 0.28;
+      if (scarf) scarf.rotation.x = 0.2 + Math.sin(time * (this.mood === 'joy' ? 9 : 4.4)) * 0.42;
+      if (scarfB) scarfB.rotation.x = Math.sin(time * (this.mood === 'joy' ? 10 : 5.2) + 0.6) * 0.34;
     }
 
     const positions = this.smoke.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < positions.count; i += 1) {
       let y = positions.getY(i) + dt * 0.16;
-      if (y > 1.7) y = 0.7;
+      if (y > sandHeight(-2.4, -1.4) + 1.9) y = sandHeight(-2.4, -1.4) + 0.75;
       positions.setY(i, y);
     }
     positions.needsUpdate = true;
   }
 
   render(): void {
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   }
 
   resize(width: number, height: number): void {
     this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.composer.setSize(width, height, this.renderer.getPixelRatio());
   }
 
   private handleResize = (): void => {
@@ -378,86 +436,74 @@ export class SaharaScene {
   };
 
   private buildWorld(): void {
-    this.scene.fog = new THREE.Fog('#e8b07a', 14, 38);
+    this.scene.fog = new THREE.FogExp2('#c46a62', 0.016);
 
-    const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(42, 28, 18),
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide,
-        depthWrite: false,
-        fog: false,
-        uniforms: {
-          top: { value: new THREE.Color('#4a3568') },
-          mid: { value: new THREE.Color('#f0a06e') },
-          bot: { value: new THREE.Color('#ffe2b0') },
-        },
-        vertexShader: `
-          varying vec3 vP;
-          void main() {
-            vP = normalize(position);
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }
-        `,
-        fragmentShader: `
-          varying vec3 vP;
-          uniform vec3 top;
-          uniform vec3 mid;
-          uniform vec3 bot;
-          void main() {
-            float h = vP.y * 0.5 + 0.5;
-            vec3 color = mix(bot, mid, smoothstep(0.08, 0.48, h));
-            color = mix(color, top, smoothstep(0.5, 0.95, h));
-            gl_FragColor = vec4(color, 1.0);
-          }
-        `,
-      }),
-    );
-    this.skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms as typeof this.skyUniforms;
-    this.scene.add(sky);
-
-    const sun = new THREE.Mesh(
-      new THREE.SphereGeometry(1.6, 24, 16),
-      new THREE.MeshBasicMaterial({ color: '#ffd27a', fog: false }),
-    );
-    sun.position.set(-7.2, 3.4, -15);
-    const halo = new THREE.Mesh(
-      new THREE.SphereGeometry(2.6, 20, 14),
-      new THREE.MeshBasicMaterial({ color: '#ffb15a', transparent: true, opacity: 0.28, depthWrite: false, fog: false }),
-    );
-    halo.position.copy(sun.position);
-    this.scene.add(sun, halo);
-
-    const sandGeo = new THREE.PlaneGeometry(36, 36, 80, 80);
+    const sandGeo = new THREE.PlaneGeometry(120, 120, 150, 150);
     const pos = sandGeo.attributes.position;
     const colors: number[] = [];
-    const sandA = new THREE.Color('#f3d09a');
-    const sandB = new THREE.Color('#e0a45c');
-    const sandC = new THREE.Color('#c47840');
+    const crest = new THREE.Color('#ffd089');
+    const warm = new THREE.Color('#e8a85a');
+    const mid = new THREE.Color('#c47840');
+    const shadow = new THREE.Color('#6a3d62');
     for (let i = 0; i < pos.count; i += 1) {
       const x = pos.getX(i);
       const z = -pos.getY(i);
       const h = sandHeight(x, z);
       pos.setZ(i, h);
-      const c = sandA.clone().lerp(sandB, Math.min(1, h * 0.7));
-      if (h > 0.7) c.lerp(sandC, Math.min(1, (h - 0.7) * 0.6));
+      const hx = sandHeight(x + 0.35, z) - sandHeight(x - 0.35, z);
+      const hz = sandHeight(x, z + 0.35) - sandHeight(x, z - 0.35);
+      const slope = Math.min(1, Math.hypot(hx, hz) * 0.55);
+      const sunLit = THREE.MathUtils.clamp(0.42 - hx * 0.55 - hz * 0.18, 0, 1);
+      const c = warm.clone().lerp(crest, Math.min(1, h * 0.42 + sunLit * 0.5));
+      c.lerp(mid, Math.min(1, slope * 0.55));
+      c.lerp(shadow, Math.min(0.72, (1 - sunLit) * 0.62 + (h < 0.4 ? 0.16 : 0)));
       colors.push(c.r, c.g, c.b);
     }
     sandGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     sandGeo.computeVertexNormals();
-    const sand = new THREE.Mesh(
-      sandGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),
-    );
+    const sandMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.86,
+      metalness: 0.04,
+    });
+    sandMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `
+        float sparkle = pow(max(dot(normalize(vNormal), normalize(vViewPosition)), 0.0), 22.0);
+        float ridge = smoothstep(0.42, 0.92, vColor.r);
+        gl_FragColor.rgb += vec3(1.0, 0.88, 0.58) * sparkle * ridge * 0.22;
+        #include <dithering_fragment>
+        `,
+      );
+    };
+    const sand = new THREE.Mesh(sandGeo, sandMat);
     sand.rotation.x = -Math.PI / 2;
     sand.receiveShadow = true;
     this.scene.add(sand);
 
-    const rockMat = paint('#b08968', { roughness: 0.95 });
+    const farGeo = new THREE.PlaneGeometry(120, 36, 48, 16);
+    const farPos = farGeo.attributes.position;
+    for (let i = 0; i < farPos.count; i += 1) {
+      const x = farPos.getX(i);
+      const z = -farPos.getY(i);
+      farPos.setZ(i, 1.6 + Math.sin(x * 0.08) * 1.4 + Math.cos(x * 0.03 + 1.2) * 1.1 + Math.sin(z * 0.2) * 0.3);
+    }
+    farGeo.computeVertexNormals();
+    const far = new THREE.Mesh(
+      farGeo,
+      new THREE.MeshStandardMaterial({ color: '#8a4a58', roughness: 1, metalness: 0 }),
+    );
+    far.rotation.x = -Math.PI / 2;
+    far.position.set(0, -0.4, -38);
+    this.scene.add(far);
+
+    const rockMat = paint('#8d5a62', { roughness: 0.95 });
     const rocks: Array<[number, number, number]> = [
-      [-2.8, 1.8, 0.28],
-      [3.1, -1.6, 0.22],
-      [-2.2, -2.6, 0.2],
-      [3.6, 2.1, 0.26],
+      [-3.4, 2.1, 0.28],
+      [3.6, -1.8, 0.22],
+      [-2.6, -2.8, 0.2],
+      [4.1, 2.4, 0.26],
     ];
     for (const [x, z, s] of rocks) {
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rockMat);
@@ -468,32 +514,128 @@ export class SaharaScene {
       this.scene.add(rock);
     }
 
-    this.scene.add(new THREE.HemisphereLight('#ffe7c4', '#8a4e34', 0.85));
-    const key = new THREE.DirectionalLight('#ffd7a0', 1.7);
-    key.position.set(-5, 8, 4);
+    this.scene.add(new THREE.HemisphereLight('#8f7ad4', '#a85a38', 0.48));
+    const key = new THREE.DirectionalLight('#ffc078', 2.15);
+    key.position.copy(SUN_DIR).multiplyScalar(16);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.near = 1;
-    key.shadow.camera.far = 24;
-    key.shadow.camera.left = -8;
-    key.shadow.camera.right = 8;
-    key.shadow.camera.top = 8;
-    key.shadow.camera.bottom = -8;
+    key.shadow.camera.far = 36;
+    key.shadow.camera.left = -12;
+    key.shadow.camera.right = 12;
+    key.shadow.camera.top = 12;
+    key.shadow.camera.bottom = -12;
     key.shadow.bias = -0.0008;
     this.scene.add(key);
-    const fill = new THREE.DirectionalLight('#f0b48a', 0.35);
-    fill.position.set(4, 3, 2);
+    const rim = new THREE.DirectionalLight('#b9a6ff', 0.78);
+    rim.position.set(6, 3.2, 5);
+    this.scene.add(rim);
+    const fill = new THREE.DirectionalLight('#f0b48a', 0.28);
+    fill.position.set(4, 2.4, 3);
     this.scene.add(fill);
 
     this.easel = this.makeEasel();
+    this.easel.position.set(-1.6, sandHeight(-1.6, 0.8), 0.8);
     this.scene.add(this.easel);
     this.hat = this.makeHat();
+    this.hat.position.y = sandHeight(0, 0);
     this.scene.add(this.hat);
+
+    const planeX = -2.35;
+    const planeZ = -1.35;
     this.plane = this.makePlane();
-    this.plane.position.set(-1.15, sandHeight(-1.15, -0.35), -0.35);
-    this.plane.rotation.y = 0.35;
-    this.plane.rotation.z = -0.06;
+    const planeY = Math.max(
+      sandHeight(planeX, planeZ),
+      sandHeight(planeX + 0.6, planeZ),
+      sandHeight(planeX - 0.6, planeZ),
+      sandHeight(planeX, planeZ + 0.5),
+    );
+    this.plane.position.set(planeX, planeY + 0.06, planeZ);
+    this.plane.rotation.y = 0.72;
+    this.plane.rotation.z = -0.1;
+    this.plane.rotation.x = 0.06;
     this.scene.add(this.plane);
+  }
+
+  private makeLantern(): THREE.Group {
+    const group = new THREE.Group();
+    const metal = paint('#5a3a28', { metalness: 0.35, roughness: 0.45 });
+    const x = -1.55;
+    const z = -0.55;
+    group.position.set(x, sandHeight(x, z), z);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.06, 10), metal);
+    base.position.y = 0.03;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.36, 8), metal);
+    stem.position.y = 0.22;
+    const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.2, 10), metal);
+    cage.position.y = 0.48;
+    const glass = new THREE.Mesh(
+      new THREE.SphereGeometry(0.095, 12, 10),
+      new THREE.MeshBasicMaterial({ color: '#ffe2a0', toneMapped: false }),
+    );
+    glass.position.y = 0.48;
+    glass.name = 'lanternFlame';
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.09, 8), metal);
+    cap.position.y = 0.62;
+    const light = new THREE.PointLight('#ffbf6a', 2.1, 9, 1.5);
+    light.position.set(0, 0.5, 0);
+    light.name = 'lanternLight';
+    light.castShadow = true;
+    group.add(base, stem, cage, glass, cap, light);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private makeDust(): THREE.Points {
+    const count = 180;
+    const positions = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) {
+      positions[i * 3] = (Math.random() - 0.5) * 16;
+      positions[i * 3 + 1] = 0.4 + Math.random() * 3.4;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 14;
+      phases[i] = Math.random() * Math.PI * 2;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('phase', new THREE.BufferAttribute(phases, 1));
+    const material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { time: { value: 0 } },
+      vertexShader: `
+        attribute float phase;
+        uniform float time;
+        varying float vAlpha;
+        void main() {
+          vec3 p = position;
+          p.x += sin(time * 0.25 + phase) * 0.35;
+          p.y += sin(time * 0.4 + phase * 1.7) * 0.18;
+          vAlpha = 0.25 + 0.55 * (0.5 + 0.5 * sin(time * 1.6 + phase));
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_PointSize = 3.2 * (18.0 / max(1.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        void main() {
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv);
+          if (d > 0.5) discard;
+          float glow = smoothstep(0.5, 0.0, d);
+          gl_FragColor = vec4(1.0, 0.84, 0.52, glow * vAlpha);
+        }
+      `,
+    });
+    return new THREE.Points(geometry, material);
+  }
+
+  private updateDust(time: number): void {
+    (this.dust.material as THREE.ShaderMaterial).uniforms.time.value = time;
   }
 
   private makeEasel(): THREE.Group {
@@ -516,7 +658,7 @@ export class SaharaScene {
     frame.position.set(0, 0.95, -0.01);
     frame.rotation.x = -0.08;
     group.add(legL, legR, legB, frame, board);
-    group.scale.setScalar(1.45);
+    group.scale.setScalar(1.2);
     group.traverse((child) => {
       child.castShadow = true;
       child.receiveShadow = true;
@@ -689,7 +831,7 @@ export class SaharaScene {
     gearR.position.z = -0.24;
 
     group.add(fuselage, nose, cockpit, wing, wingLow, strutL, strutR, tail, fin, propeller, wheelL, wheelR, gear, gearR);
-    group.scale.setScalar(1.15);
+    group.scale.setScalar(1.28);
     group.traverse((child) => {
       child.castShadow = true;
       child.receiveShadow = true;
@@ -700,10 +842,11 @@ export class SaharaScene {
   private makeSmoke(): THREE.Points {
     const count = 18;
     const positions = new Float32Array(count * 3);
+    const base = sandHeight(-2.55, -1.45);
     for (let i = 0; i < count; i += 1) {
-      positions[i * 3] = -1.85 + Math.random() * 0.16;
-      positions[i * 3 + 1] = 0.7 + Math.random() * 0.5;
-      positions[i * 3 + 2] = -0.45 + Math.random() * 0.14;
+      positions[i * 3] = -2.7 + Math.random() * 0.16;
+      positions[i * 3 + 1] = base + 0.75 + Math.random() * 0.5;
+      positions[i * 3 + 2] = -1.5 + Math.random() * 0.14;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -711,7 +854,7 @@ export class SaharaScene {
       geometry,
       new THREE.PointsMaterial({
         color: '#f6efe6',
-        size: 0.2,
+        size: 0.22,
         map: softSpriteTexture(),
         transparent: true,
         opacity: 0.5,

@@ -114,10 +114,12 @@ export class Sketchbook {
     this.drawGuide();
     this.refreshSubmit();
     this.root.classList.remove('hidden');
+    document.body.classList.add('sketch-open');
   }
 
   close(): void {
     this.root.classList.add('hidden');
+    document.body.classList.remove('sketch-open');
     this.onSubmit = null;
   }
 
@@ -220,10 +222,15 @@ export class Sketchbook {
     this.guideCtx.setLineDash([8, 10]);
     if (this.guideKind === 'boa') {
       this.guideCtx.beginPath();
-      this.guideCtx.ellipse(360, 250, 210, 120, 0.15, 0, Math.PI * 2);
-      this.guideCtx.stroke();
-      this.guideCtx.beginPath();
-      this.guideCtx.ellipse(390, 250, 70, 48, 0, 0, Math.PI * 2);
+      this.guideCtx.moveTo(88, 338);
+      this.guideCtx.bezierCurveTo(168, 358, 268, 362, 360, 360);
+      this.guideCtx.bezierCurveTo(452, 362, 552, 358, 632, 338);
+      this.guideCtx.quadraticCurveTo(656, 322, 628, 308);
+      this.guideCtx.lineTo(534, 300);
+      this.guideCtx.bezierCurveTo(522, 248, 468, 128, 360, 122);
+      this.guideCtx.bezierCurveTo(252, 128, 198, 248, 186, 300);
+      this.guideCtx.lineTo(92, 308);
+      this.guideCtx.quadraticCurveTo(64, 322, 88, 338);
       this.guideCtx.stroke();
     } else {
       this.guideCtx.beginPath();

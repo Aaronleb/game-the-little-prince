@@ -80,7 +80,7 @@ export class Hud {
         <div class="side">
           <div class="panel parchment soft-panel">
             <h2>星球手记</h2>
-            <p>照料玫瑰，拔掉幼苗，清扫火山，看一场日落。</p>
+            <p>照料玫瑰，拔幼苗，清火山，看日落。</p>
             <div class="row">
               <button id="open-travel" type="button">乘候鸟远行</button>
               <button id="open-album" type="button">明信片图鉴</button>

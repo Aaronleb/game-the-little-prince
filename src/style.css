@@ -4,8 +4,8 @@
   --muted: #d4c2a4;
   --gold: #efc36a;
   --rose: #e36b6b;
-  --panel: rgba(34, 24, 18, 0.52);
-  --parchment: rgba(48, 34, 24, 0.58);
+  --panel: rgba(18, 12, 28, 0.38);
+  --parchment: rgba(28, 18, 32, 0.42);
   --line: rgba(236, 206, 150, 0.28);
   --shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
   font-family: "Songti SC", "Noto Serif SC", "STSong", "PingFang SC", serif;
@@ -22,7 +22,7 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #0b0814;
+  background: #0a1029;
   color: var(--ink);
 }
 
@@ -176,7 +176,7 @@ body,
 
 .side {
   flex-direction: column;
-  width: min(280px, 42vw);
+  width: min(228px, 36vw);
 }
 
 .panel {
@@ -437,6 +437,7 @@ body,
 .chapter-dialogue {
   border-radius: 18px;
   padding: 14px;
+  max-width: min(520px, 58vw);
 }
 
 .chapter-dialogue p {
@@ -459,17 +460,29 @@ body,
 .sketch-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(8, 6, 14, 0.5);
-  display: grid;
-  place-items: center;
-  padding: 12px;
+  background: transparent;
+  display: block;
+  padding: 0;
   z-index: 5;
+  pointer-events: none;
 }
 
 .sketch-card {
-  width: min(760px, 100%);
+  pointer-events: auto;
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: min(520px, 42vw);
+  max-height: min(72vh, 680px);
+  overflow: auto;
   border-radius: 22px;
   padding: 12px;
+  background: linear-gradient(165deg, rgba(48, 32, 28, 0.72), rgba(24, 16, 32, 0.62));
+}
+
+.sketch-open .chapter-dialogue {
+  max-width: min(420px, 48vw);
+  align-self: flex-start;
 }
 
 .sketch-head,
@@ -554,5 +567,40 @@ body,
     max-width: 86vw;
     text-align: center;
     border-radius: 16px;
+  }
+
+  .sketch-card {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: 46vh;
+    padding: 8px;
+  }
+
+  .sketch-stage {
+    margin: 6px 0;
+    max-height: 18vh;
+  }
+
+  .sketch-stage canvas,
+  #sketch-guide-canvas {
+    width: 100%;
+    height: 18vh;
+    object-fit: fill;
+  }
+
+  .sketch-tools button,
+  .sketch-head button {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  .sketch-open .chapter-dialogue {
+    display: none;
+  }
+
+  .sketch-hint {
+    font-size: 12px;
   }
 }
