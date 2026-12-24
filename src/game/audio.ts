@@ -26,7 +26,11 @@ export class GameAudio {
   unlock(): void {
     const ctx = this.ensure();
     if (ctx.state === 'suspended') {
-      void ctx.resume();
+      void ctx.resume().then(() => {
+        if (!this.muted && this.ambient !== 'off' && !this.ambientGain) this.startAmbient(this.ambient);
+      });
+    } else if (!this.muted && this.ambient !== 'off' && !this.ambientGain) {
+      this.startAmbient(this.ambient);
     }
   }
 
@@ -169,8 +173,8 @@ export class GameAudio {
   }
 
   private startAmbient(kind: AmbientKind): void {
-    const ctx = this.ready();
-    if (!ctx) return;
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const ctx = this.ctx;
     this.ambientGain = ctx.createGain();
     this.ambientGain.gain.value = kind === 'desert' ? 0.035 : 0.028;
     this.ambientGain.connect(ctx.destination);
@@ -229,10 +233,8 @@ export class GameAudio {
   }
 
   private ready(): AudioContext | null {
-    if (this.muted) return null;
-    const ctx = this.ensure();
-    if (ctx.state === 'suspended') void ctx.resume();
-    return ctx;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return null;
+    return this.ctx;
   }
 
   private ensure(): AudioContext {
