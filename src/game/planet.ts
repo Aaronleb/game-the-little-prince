@@ -54,31 +54,69 @@ export function createPlanet(gradient: THREE.Texture): THREE.Mesh {
 }
 
 export function createAtmosphere(): THREE.Mesh {
-  const geometry = new THREE.SphereGeometry(PLANET_RADIUS * 1.08, 32, 24);
+  const geometry = new THREE.SphereGeometry(PLANET_RADIUS * 1.09, 48, 32);
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.BackSide,
+    blending: THREE.AdditiveBlending,
     uniforms: {
-      glowColor: { value: new THREE.Color('#f0c27a') },
+      glowGold: { value: new THREE.Color('#ffd089') },
+      glowLavender: { value: new THREE.Color('#c9b6ff') },
     },
     vertexShader: `
-      varying vec3 vNormal;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
       void main() {
-        vNormal = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = world.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
     fragmentShader: `
-      varying vec3 vNormal;
-      uniform vec3 glowColor;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPosition;
+      uniform vec3 glowGold;
+      uniform vec3 glowLavender;
       void main() {
-        float intensity = pow(0.72 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 2.2);
-        gl_FragColor = vec4(glowColor, intensity * 0.55);
+        vec3 viewDir = normalize(cameraPosition - vWorldPosition);
+        float fresnel = pow(1.0 - abs(dot(normalize(vWorldNormal), viewDir)), 3.4);
+        vec3 glow = mix(glowGold, glowLavender, fresnel);
+        gl_FragColor = vec4(glow, fresnel * 0.46);
       }
     `,
   });
-  return new THREE.Mesh(geometry, material);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'atmosphere';
+  return mesh;
+}
+
+export function createCloudWisps(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'cloudWisps';
+  const material = new THREE.MeshBasicMaterial({
+    color: '#f6e4d8',
+    transparent: true,
+    opacity: 0.055,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  for (let i = 0; i < 7; i += 1) {
+    const wisp = new THREE.Mesh(new THREE.SphereGeometry(0.38 + (i % 3) * 0.06, 12, 8), material.clone());
+    wisp.scale.set(2.9, 0.055, 0.26);
+    const angle = (i / 7) * Math.PI * 2;
+    const radius = PLANET_RADIUS + 0.38;
+    wisp.position.set(Math.cos(angle) * radius, 0.35 + (i % 2) * 0.28, Math.sin(angle) * radius);
+    wisp.lookAt(0, wisp.position.y, 0);
+    wisp.userData.orbit = angle;
+    wisp.userData.speed = 0.08 + (i % 3) * 0.025;
+    wisp.userData.radius = radius;
+    wisp.userData.height = wisp.position.y;
+    group.add(wisp);
+  }
+  return group;
 }
 
 export function createStarfield(): { sky: THREE.Mesh; stars: THREE.Points } {
@@ -170,11 +208,11 @@ export function createStarfield(): { sky: THREE.Mesh; stars: THREE.Points } {
 }
 
 export function createStarlightParticles(): THREE.Points {
-  const count = 140;
+  const count = 220;
   const positions = new Float32Array(count * 3);
   const phases = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
-    const r = PLANET_RADIUS + 0.35 + Math.random() * 2.4;
+    const r = PLANET_RADIUS + 0.28 + Math.random() * 2.8;
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.acos(2 * Math.random() - 1);
     positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
@@ -194,23 +232,31 @@ export function createStarlightParticles(): THREE.Points {
       attribute float phase;
       uniform float time;
       varying float vAlpha;
+      varying float vWarm;
       void main() {
         vec3 p = position;
-        p.y += sin(time * 0.6 + phase) * 0.08;
-        vAlpha = 0.25 + 0.55 * (0.5 + 0.5 * sin(time * 1.4 + phase));
+        float spin = time * 0.18 + phase;
+        float cs = cos(spin * 0.15);
+        float sn = sin(spin * 0.15);
+        p.xz = mat2(cs, -sn, sn, cs) * p.xz;
+        p.y += sin(time * 0.7 + phase) * 0.1;
+        vAlpha = 0.28 + 0.62 * (0.5 + 0.5 * sin(time * 1.6 + phase));
+        vWarm = 0.5 + 0.5 * sin(phase * 1.7);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = 2.4 * (28.0 / -mv.z);
+        gl_PointSize = 3.1 * (30.0 / max(1.0, -mv.z));
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
       varying float vAlpha;
+      varying float vWarm;
       void main() {
         vec2 uv = gl_PointCoord - 0.5;
         float d = length(uv);
         if (d > 0.5) discard;
         float glow = smoothstep(0.5, 0.0, d);
-        gl_FragColor = vec4(1.0, 0.86, 0.52, glow * vAlpha);
+        vec3 color = mix(vec3(1.0, 0.78, 0.48), vec3(0.86, 0.78, 1.0), vWarm);
+        gl_FragColor = vec4(color, glow * vAlpha);
       }
     `,
   });

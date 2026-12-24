@@ -91,7 +91,9 @@ export function createPrince(_gradient?: THREE.Texture): THREE.Group {
   rightBoot.position.x = 0.048;
 
   const leftLeg = mesh(new THREE.CapsuleGeometry(0.028, 0.08, 4, 8), pants, -0.042, 0.12, 0);
+  leftLeg.name = 'leftLeg';
   const rightLeg = mesh(new THREE.CapsuleGeometry(0.028, 0.08, 4, 8), pants, 0.042, 0.12, 0);
+  rightLeg.name = 'rightLeg';
 
   const coatBody = lathe(
     [
@@ -112,8 +114,10 @@ export function createPrince(_gradient?: THREE.Texture): THREE.Group {
 
   const leftArm = mesh(new THREE.CapsuleGeometry(0.024, 0.11, 4, 8), coat, -0.132, 0.29, 0.01);
   leftArm.rotation.z = 0.42;
+  leftArm.name = 'leftArm';
   const rightArm = mesh(new THREE.CapsuleGeometry(0.024, 0.11, 4, 8), coat, 0.132, 0.29, 0.01);
   rightArm.rotation.z = -0.42;
+  rightArm.name = 'rightArm';
   const leftHand = mesh(new THREE.SphereGeometry(0.03, 10, 8), skin, -0.162, 0.205, 0.02);
   const rightHand = mesh(new THREE.SphereGeometry(0.03, 10, 8), skin, 0.162, 0.205, 0.02);
 
@@ -204,6 +208,35 @@ export function createPrince(_gradient?: THREE.Texture): THREE.Group {
     scarfTailB,
   );
   markPick(group, 'prince', 'prince');
+  return group;
+}
+
+function recolorWalker(group: THREE.Group, coat: string, pants: string, scarf: string, hair?: string): void {
+  group.traverse((child) => {
+    const meshChild = child as THREE.Mesh;
+    const material = meshChild.material as THREE.MeshStandardMaterial | undefined;
+    if (!material || !('color' in material)) return;
+    const hex = `#${material.color.getHexString()}`;
+    if (hex === '#3f86b5' || hex === '#2d658c') material.color.set(coat);
+    if (hex === '#3d6a4c') material.color.set(pants);
+    if (hex === '#f2c14e') material.color.set(scarf);
+    if (hair && (hex === '#f0c85a' || hex === '#ffe29a')) material.color.set(hair);
+  });
+}
+
+export function createChild(): THREE.Group {
+  const group = createPrince();
+  group.name = 'child';
+  recolorWalker(group, '#c46a4a', '#5a4638', '#e8d2a0', '#5a3a28');
+  group.scale.setScalar(1.55);
+  return group;
+}
+
+export function createPilot(): THREE.Group {
+  const group = createPrince();
+  group.name = 'pilot';
+  recolorWalker(group, '#6a5340', '#3d4654', '#d8c08a', '#3a2a22');
+  group.scale.setScalar(1.85);
   return group;
 }
 
@@ -312,12 +345,13 @@ export function createRose(level: number, _gradient?: THREE.Texture): THREE.Grou
     sparkleGeo,
     new THREE.PointsMaterial({
       color: '#ffe6a0',
-      size: 0.045,
+      size: 0.055,
       map: softSpriteTexture(),
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.95,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
+      toneMapped: false,
     }),
   );
   sparkles.name = 'roseSparkles';
@@ -381,9 +415,18 @@ export function createVolcano(extinct: boolean, _gradient?: THREE.Texture): THRE
   const crater = mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.04, 12), dark, 0, 0.32, 0);
   group.add(cone, rim, crater);
   if (!extinct) {
-    const lava = mesh(new THREE.CircleGeometry(0.046, 14), new THREE.MeshBasicMaterial({ color: '#ff8a3a' }), 0, 0.328, 0);
+    const lava = mesh(
+      new THREE.CircleGeometry(0.046, 14),
+      new THREE.MeshBasicMaterial({ color: '#ffb15a', toneMapped: false }),
+      0,
+      0.328,
+      0,
+    );
     lava.rotation.x = -Math.PI / 2;
-    group.add(lava);
+    const ember = new THREE.PointLight('#ff8a3a', 0.85, 1.4, 1.8);
+    ember.position.set(0, 0.38, 0);
+    ember.name = 'ember';
+    group.add(lava, ember);
     const smokeCount = 22;
     const positions = new Float32Array(smokeCount * 3);
     for (let i = 0; i < smokeCount; i += 1) {
@@ -488,7 +531,7 @@ export function createSheepBox(_gradient?: THREE.Texture, holes = 3): THREE.Grou
   group.add(handleL, handleR);
 
   const rimMat = paint('#6e4528');
-  const holeMat = new THREE.MeshBasicMaterial({ color: '#ffe7a8' });
+  const holeMat = new THREE.MeshBasicMaterial({ color: '#fff1c2', toneMapped: false });
   for (let i = 0; i < holes; i += 1) {
     const x = -0.09 + i * 0.09;
     const rim = mesh(new THREE.TorusGeometry(0.03, 0.007, 6, 14), rimMat, x, 0.15, 0.134);
@@ -496,7 +539,7 @@ export function createSheepBox(_gradient?: THREE.Texture, holes = 3): THREE.Grou
     hole.name = `hole-${i}`;
     group.add(rim, hole);
   }
-  const glow = new THREE.PointLight('#ffd27a', 0.45, 1);
+  const glow = new THREE.PointLight('#ffd27a', 0.85, 1.6);
   glow.position.set(0, 0.14, 0.08);
   glow.name = 'boxGlow';
   group.add(glow);
@@ -525,15 +568,17 @@ export function createSunVisual(): THREE.Group {
   const group = new THREE.Group();
   const core = new THREE.Mesh(
     new THREE.SphereGeometry(0.42, 20, 16),
-    new THREE.MeshBasicMaterial({ color: '#ffd27a' }),
+    new THREE.MeshBasicMaterial({ color: '#ffe2a0', toneMapped: false }),
   );
   const halo = new THREE.Mesh(
-    new THREE.SphereGeometry(0.68, 20, 16),
+    new THREE.SphereGeometry(0.78, 20, 16),
     new THREE.MeshBasicMaterial({
       color: '#ffb347',
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.28,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
     }),
   );
   group.add(core, halo);

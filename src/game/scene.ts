@@ -22,15 +22,26 @@ import {
   puffBurst,
   updatePuff,
 } from './entities';
-import { clamp, sphericalToVector } from './math';
+import { sphericalToVector } from './math';
+import {
+  ExplorerInput,
+  SphereCamera,
+  SphereWalker,
+  makeBeacon,
+  nearestInteractable,
+  raycastGround,
+  type Interactable,
+} from './explorer';
 import {
   createAtmosphere,
+  createCloudWisps,
   createPlanet,
-  createStarfield,
   createStarlightParticles,
   createToonGradient,
   surfaceRadiusAt,
 } from './planet';
+import { BloomComposer } from './postfx';
+import { createTwilightSky, type TwilightSky } from './sky';
 import type { GameState } from './state';
 import type { PickHit } from './types';
 
@@ -45,11 +56,14 @@ export class PlanetScene {
   readonly canvas: HTMLCanvasElement;
 
   private controls: OrbitControls;
+  private composer: BloomComposer;
+  private sky: TwilightSky;
+  private clouds: THREE.Group;
   private gradient = createToonGradient();
   private planet: THREE.Mesh;
-  private stars: THREE.Points;
   private starlight: THREE.Points;
   private sunLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
   private sunVisual: THREE.Group;
   private prince: THREE.Group;
   private rose: THREE.Group;
@@ -61,15 +75,21 @@ export class PlanetScene {
   private bursts: Burst[] = [];
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
-  private princeLat = PRINCE_START.lat;
-  private princeLon = PRINCE_START.lon;
-  private princeHeading = 0.4;
   private roseLevelShown = 0;
   private lastSunsetSide = 1;
   private sunsetArmed = true;
   private travelVisual = false;
   private clock = new THREE.Clock();
   private popAnims: Array<{ group: THREE.Group; t: number }> = [];
+  private walker!: SphereWalker;
+  private follow!: SphereCamera;
+  private paused = false;
+  private chair = new THREE.Group();
+  private chairLat = 0.08;
+  private chairLon = 1.48;
+  private domePlaced = false;
+  private roseWatered = false;
+  private interactables: Interactable[] = [];
 
   onSunset: (() => void) | null = null;
 
@@ -83,7 +103,7 @@ export class PlanetScene {
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
@@ -99,7 +119,10 @@ export class PlanetScene {
       0.1,
       120,
     );
+    this.camera.fov = 52;
     this.camera.position.set(1.6, 1.55, 7.3);
+    this.camera.far = 160;
+    this.camera.updateProjectionMatrix();
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
@@ -112,24 +135,35 @@ export class PlanetScene {
     this.controls.rotateSpeed = 0.72;
     this.controls.zoomSpeed = 0.7;
     this.controls.target.set(0, 0, 0);
+    this.controls.enabled = false;
 
-    const { sky, stars } = createStarfield();
-    this.stars = stars;
-    this.scene.add(sky, stars);
+    this.sky = createTwilightSky({
+      radius: 96,
+      sunDirection: new THREE.Vector3(0.82, 0.18, 0.28),
+      night: 0.78,
+      sunDisc: false,
+      starCount: 1800,
+    });
+    this.scene.add(this.sky.group);
 
     this.planet = createPlanet(this.gradient);
     this.scene.add(this.planet);
     this.scene.add(createAtmosphere());
+    this.clouds = createCloudWisps();
+    this.scene.add(this.clouds);
 
     this.starlight = createStarlightParticles();
     this.scene.add(this.starlight);
 
-    const hemi = new THREE.HemisphereLight('#f6dfc0', '#5a3428', 0.78);
+    const hemi = new THREE.HemisphereLight('#d7c4ff', '#6a3a32', 0.7);
     this.scene.add(hemi);
-    const fill = new THREE.AmbientLight('#6a4a58', 0.18);
+    const fill = new THREE.AmbientLight('#6a4a78', 0.16);
     this.scene.add(fill);
 
-    this.sunLight = new THREE.DirectionalLight('#ffd089', 1.7);
+    this.sunLight = new THREE.DirectionalLight('#ffd089', 1.85);
+    this.rimLight = new THREE.DirectionalLight('#b9a6ff', 0.72);
+    this.rimLight.position.set(-5, 2.2, -4);
+    this.scene.add(this.rimLight);
     this.sunLight.position.set(6, 1.4, 2);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -145,13 +179,22 @@ export class PlanetScene {
     this.scene.add(this.sunVisual);
 
     this.prince = createPrince(this.gradient);
-    this.prince.scale.setScalar(1.45);
+    this.prince.scale.setScalar(1.95);
     this.scene.add(this.prince);
+    this.walker = new SphereWalker(this.prince, PRINCE_START.lat, PRINCE_START.lon);
+    this.scene.add(this.walker.marker);
+    this.follow = new SphereCamera(this.camera);
+    this.follow.distance = 4.1;
+    this.follow.pitch = 0.36;
     this.rose = createRose(1, this.gradient);
     placeOnPlanet(this.rose, ROSE_SPOT.lat, ROSE_SPOT.lon);
     this.rose.scale.setScalar(1.2);
     this.scene.add(this.rose);
     this.roseLevelShown = 1;
+    this.setDomeVisible(false);
+    this.chair = this.makeChair();
+    this.placeChair();
+    this.scene.add(this.chair);
 
     for (let i = 0; i < 6; i += 1) {
       const bird = createBird();
@@ -160,6 +203,14 @@ export class PlanetScene {
       this.scene.add(bird);
     }
 
+    this.composer = new BloomComposer(
+      this.renderer,
+      this.scene,
+      this.camera,
+      container.clientWidth,
+      container.clientHeight,
+    );
+
     window.addEventListener('resize', this.handleResize);
   }
 
@@ -167,6 +218,7 @@ export class PlanetScene {
     this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.composer.setSize(width, height, this.renderer.getPixelRatio());
   }
 
   pick(clientX: number, clientY: number): PickHit | null {
@@ -222,6 +274,7 @@ export class PlanetScene {
     this.syncProps(state);
     this.syncSheepBox(state, time);
     this.syncRose(state);
+    this.refreshInteractables(state);
     this.updatePrince(state, dt, time);
     this.updateSun(time);
     this.updateBursts(dt);
@@ -229,25 +282,100 @@ export class PlanetScene {
     this.updateSmoke(time);
     this.rose.scale.lerp(new THREE.Vector3(1.2, 1.2, 1.2), 0.12);
 
-    const starMat = this.stars.material as THREE.ShaderMaterial;
-    starMat.uniforms.time.value = time;
+    this.sky.update(time);
+    this.sky.setSunDirection(this.sunLight.position);
+    this.updateClouds(time);
     const lightMat = this.starlight.material as THREE.ShaderMaterial;
     lightMat.uniforms.time.value = time;
   }
 
   render(): void {
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
     this.detectSunset();
   }
 
   setActive(active: boolean): void {
     this.canvas.style.display = active ? 'block' : 'none';
-    this.controls.enabled = active;
+    this.controls.enabled = false;
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  nearest(): Interactable | null {
+    const pos = this.prince.position;
+    return nearestInteractable(this.interactables, pos);
+  }
+
+  playerLatLon(): { lat: number; lon: number } {
+    return { lat: this.walker.lat, lon: this.walker.lon };
+  }
+
+  clickWorld(clientX: number, clientY: number): void {
+    const hit = raycastGround(this.canvas, this.camera, clientX, clientY, [this.planet]);
+    if (!hit) return;
+    const dir = hit.clone().normalize();
+    this.walker.setTarget(Math.asin(THREE.MathUtils.clamp(dir.y, -0.92, 0.92)), Math.atan2(dir.z, dir.x));
+  }
+
+  roseHasDome(): boolean {
+    return this.domePlaced;
+  }
+
+  roseWasWatered(): boolean {
+    return this.roseWatered;
+  }
+
+  markRoseWatered(): void {
+    this.roseWatered = true;
+  }
+
+  placeDome(): void {
+    this.domePlaced = true;
+    this.setDomeVisible(true);
+  }
+
+  moveChair(): void {
+    this.chairLon += 0.28;
+    this.placeChair();
+  }
+
+  updateExplore(dt: number, time: number, input: ExplorerInput, traveling: boolean): void {
+    if (traveling) return;
+    const orbit = input.consumeOrbit();
+    const placed = this.walker.update({
+      dt,
+      time,
+      axis: this.paused ? { x: 0, z: 0 } : input.axis(),
+      hop: !this.paused && input.consumeHop(),
+      camera: this.camera,
+      sample: (lat, lon) => {
+        const dir = sphericalToVector(lat, lon, 1);
+        const radius = surfaceRadiusAt(dir);
+        return { pos: dir.clone().multiplyScalar(radius), up: dir.clone().normalize() };
+      },
+    });
+    this.follow.update(
+      placed.pos.clone().addScaledVector(placed.up, 0.42),
+      placed.up,
+      dt,
+      this.paused ? 0 : orbit.x,
+      this.paused ? 0 : orbit.y,
+    );
+    const minCam = surfaceRadiusAt(this.camera.position.clone().normalize()) + 0.55;
+    if (this.camera.position.length() < minCam) {
+      this.camera.position.setLength(minCam);
+    }
+    for (const item of this.interactables) {
+      const beacon = item as Interactable & { beacon?: THREE.Mesh };
+      void beacon;
+    }
+    this.pulseBeacons(time);
   }
 
   captureFrame(): HTMLCanvasElement {
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
     const copy = document.createElement('canvas');
     copy.width = this.canvas.width;
     copy.height = this.canvas.height;
@@ -280,6 +408,7 @@ export class PlanetScene {
     this.rose.scale.setScalar(1.2);
     this.scene.add(this.rose);
     this.roseLevelShown = state.save.roseLevel;
+    this.setDomeVisible(this.domePlaced);
   }
 
   private syncBaobabs(state: GameState): void {
@@ -365,7 +494,7 @@ export class PlanetScene {
     }
   }
 
-  private updatePrince(state: GameState, dt: number, time: number): void {
+  private updatePrince(state: GameState, _dt: number, time: number): void {
     const traveling = state.traveling;
     if (traveling && !this.travelVisual) {
       this.travelVisual = true;
@@ -394,34 +523,112 @@ export class PlanetScene {
       return;
     }
 
-    this.princeHeading += Math.sin(time * 0.35) * 0.25 * dt;
-    this.princeLat += Math.sin(this.princeHeading) * 0.08 * dt;
-    this.princeLon += Math.cos(this.princeHeading) * 0.11 * dt;
-    this.princeLat = clamp(this.princeLat, -0.85, 0.85);
-    const dir = sphericalToVector(this.princeLat, this.princeLon, 1);
-    const radius = surfaceRadiusAt(dir);
-    const pos = dir.clone().multiplyScalar(radius);
-    const up = dir.clone().normalize();
-    const north = new THREE.Vector3(0, 1, 0);
-    let east = new THREE.Vector3().crossVectors(north, up);
-    if (east.lengthSq() < 1e-5) east = new THREE.Vector3(1, 0, 0);
-    east.normalize();
-    const northTan = new THREE.Vector3().crossVectors(up, east).normalize();
-    const walk = east
-      .clone()
-      .multiplyScalar(Math.cos(this.princeHeading))
-      .add(northTan.multiplyScalar(Math.sin(this.princeHeading)))
-      .normalize();
-    const right = new THREE.Vector3().crossVectors(up, walk).normalize();
-    const basis = new THREE.Matrix4().makeBasis(right, up, walk);
-    this.prince.position.copy(pos);
-    this.prince.quaternion.setFromRotationMatrix(basis);
-    const bob = Math.sin(time * 7) * 0.012;
-    this.prince.position.addScaledVector(up, bob);
     const scarf = this.prince.getObjectByName('scarfTail');
     if (scarf) scarf.rotation.x = 0.25 + Math.sin(time * 5) * 0.22;
     const scarfB = this.prince.getObjectByName('scarfTailB');
     if (scarfB) scarfB.rotation.x = Math.sin(time * 5 + 0.8) * 0.2;
+  }
+
+  private sampleSurface(lat: number, lon: number): { pos: THREE.Vector3; up: THREE.Vector3 } {
+    const dir = sphericalToVector(lat, lon, 1);
+    const radius = surfaceRadiusAt(dir);
+    return { pos: dir.clone().multiplyScalar(radius), up: dir.clone().normalize() };
+  }
+
+  private refreshInteractables(state: GameState): void {
+    const items: Interactable[] = [];
+    const rose = this.sampleSurface(ROSE_SPOT.lat, ROSE_SPOT.lon).pos;
+    items.push({
+      id: 'rose',
+      label: this.domePlaced ? '[E / 点击] 听玫瑰说话' : this.roseWatered ? '[E / 点击] 给玫瑰罩上玻璃罩' : '[E / 点击] 给玫瑰浇水',
+      position: rose,
+      radius: 0.72,
+      enabled: true,
+    });
+    for (const volcano of state.save.volcanoes) {
+      items.push({
+        id: `volcano:${volcano.id}`,
+        label: volcano.extinct ? '[E / 点击] 擦一擦熄灭的火山' : '[E / 点击] 清扫火山',
+        position: this.sampleSurface(volcano.lat, volcano.lon).pos,
+        radius: 0.7,
+        enabled: true,
+      });
+    }
+    for (const baobab of state.save.baobabs) {
+      items.push({
+        id: `baobab:${baobab.id}`,
+        label: '[E / 点击] 拔掉猴面包树幼苗',
+        position: this.sampleSurface(baobab.lat, baobab.lon).pos,
+        radius: 0.62,
+        enabled: true,
+      });
+    }
+    if (state.save.sheepBoxOnPlanet) {
+      items.push({
+        id: 'sheepbox',
+        label: '[E / 点击] 看看木盒气孔',
+        position: this.sampleSurface(SHEEP_BOX_SPOT.lat, SHEEP_BOX_SPOT.lon).pos,
+        radius: 0.68,
+        enabled: true,
+      });
+    }
+    items.push({
+      id: 'chair',
+      label: '[E / 点击] 把椅子挪几步看日落',
+      position: this.sampleSurface(this.chairLat, this.chairLon).pos,
+      radius: 0.7,
+      enabled: true,
+    });
+    this.interactables = items;
+  }
+
+  private pulseBeacons(time: number): void {
+    for (const item of this.interactables) {
+      let beacon = this.scene.getObjectByName(`beacon-${item.id}`) as THREE.Mesh | undefined;
+      if (!beacon) {
+        beacon = makeBeacon();
+        beacon.name = `beacon-${item.id}`;
+        this.scene.add(beacon);
+      }
+      const up = item.position.clone().normalize();
+      beacon.position.copy(item.position).addScaledVector(up, 0.42 + Math.sin(time * 2.5) * 0.04);
+      beacon.visible = item.enabled;
+    }
+  }
+
+  private setDomeVisible(visible: boolean): void {
+    const dome = this.rose.getObjectByName('dome');
+    if (dome) dome.visible = visible;
+  }
+
+  private makeChair(): THREE.Group {
+    const group = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: '#8a5a36', roughness: 0.7 });
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.26), wood);
+    seat.position.y = 0.16;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.04), wood);
+    back.position.set(0, 0.3, -0.12);
+    const legGeo = new THREE.BoxGeometry(0.03, 0.16, 0.03);
+    for (const [x, z] of [
+      [-0.1, -0.09],
+      [0.1, -0.09],
+      [-0.1, 0.09],
+      [0.1, 0.09],
+    ] as Array<[number, number]>) {
+      const leg = new THREE.Mesh(legGeo, wood);
+      leg.position.set(x, 0.08, z);
+      group.add(leg);
+    }
+    group.add(seat, back);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private placeChair(): void {
+    placeOnPlanet(this.chair, this.chairLat, this.chairLon);
+    this.chair.scale.setScalar(1.15);
   }
 
   private updateSun(time: number): void {
@@ -431,6 +638,17 @@ export class PlanetScene {
     const z = Math.sin(angle) * 7.2;
     this.sunLight.position.set(x, y, z);
     this.sunVisual.position.set(x * 1.15, y * 1.15, z * 1.15);
+    this.rimLight.position.set(-x * 0.7, 2.4, -z * 0.7);
+  }
+
+  private updateClouds(time: number): void {
+    for (const child of this.clouds.children) {
+      const wisp = child as THREE.Mesh;
+      const orbit = (wisp.userData.orbit as number) + time * (wisp.userData.speed as number);
+      const radius = wisp.userData.radius as number;
+      wisp.position.set(Math.cos(orbit) * radius, (wisp.userData.height as number) + Math.sin(time * 0.4 + orbit) * 0.04, Math.sin(orbit) * radius);
+      wisp.lookAt(0, wisp.position.y, 0);
+    }
   }
 
   private detectSunset(): void {
