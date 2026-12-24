@@ -12,7 +12,7 @@ export function createToonGradient(): THREE.DataTexture {
 }
 
 export function createPlanet(gradient: THREE.Texture): THREE.Mesh {
-  const geometry = new THREE.IcosahedronGeometry(PLANET_RADIUS, 4);
+  const geometry = new THREE.SphereGeometry(PLANET_RADIUS, 72, 48);
   const position = geometry.attributes.position;
   const colors: number[] = [];
   const ochre = new THREE.Color('#d7a15a');
@@ -39,9 +39,11 @@ export function createPlanet(gradient: THREE.Texture): THREE.Mesh {
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
 
-  const material = new THREE.MeshLambertMaterial({
+  const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    flatShading: true,
+    roughness: 0.9,
+    metalness: 0.02,
+    flatShading: false,
   });
   void gradient;
   const mesh = new THREE.Mesh(geometry, material);

@@ -69,6 +69,8 @@ export function createNewSave(now = Date.now()): GameSave {
     chapter1Drawings: {},
     chapter1Dream: '',
     sheepBoxOnPlanet: false,
+    chapter1IntroSeen: false,
+    homeGuideDone: false,
   };
 }
 
@@ -358,6 +360,8 @@ export class GameState {
         chapter1Drawings: parsed.chapter1Drawings ?? {},
         chapter1Dream: parsed.chapter1Dream ?? '',
         sheepBoxOnPlanet: Boolean(parsed.sheepBoxOnPlanet || parsed.chapter1Complete),
+        chapter1IntroSeen: Boolean(parsed.chapter1IntroSeen),
+        homeGuideDone: Boolean(parsed.homeGuideDone),
       };
     } catch {
       return createNewSave(now);

@@ -92,7 +92,13 @@ const hud = new Hud(app, {
   onOpenBook: () => chapter.showBookOnly(),
   onReplayChapter: () => showChapter(true),
   onGoChapter: () => showChapter(false),
-  onGoHome: () => showHome(),
+  onGoHome: () => {
+    if (!state.save.chapter1Complete) {
+      hud.toast('先把第 1 章做完：画画、遇见小王子、点亮木盒，然后才能回家。');
+      return;
+    }
+    showHome();
+  },
 });
 
 const chapter = new Chapter1(app, state, sahara, sketch, audio, () => showHome());
@@ -129,7 +135,7 @@ function showChapter(replay: boolean): void {
   view = 'chapter1';
   scene.setActive(false);
   sahara.setActive(true);
-  hud.setView('chapter1');
+  hud.setView('chapter1', state.save.chapter1Complete);
   hud.closeModal();
   chapter.start(replay);
 }
@@ -139,10 +145,18 @@ function showHome(): void {
   chapter.hide();
   sahara.setActive(false);
   scene.setActive(true);
-  hud.setView('b612');
+  hud.setView('b612', state.save.chapter1Complete);
   if (state.offline && !offlineShown) {
     hud.showOffline(state);
     offlineShown = true;
+  } else if (!state.save.homeGuideDone) {
+    hud.showHomeGuide(() => {
+      state.save.homeGuideDone = true;
+      state.save.onboardingDone = true;
+      hud.closeModal();
+      hud.toast('点玻璃罩里的玫瑰，就可以浇水。');
+      persist();
+    });
   }
 }
 

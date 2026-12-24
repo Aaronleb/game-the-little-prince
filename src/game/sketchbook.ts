@@ -28,6 +28,7 @@ export class Sketchbook {
           <strong id="sketch-title">自由手绘画板</strong>
           <button type="button" id="sketch-guide">参考虚线：开</button>
         </div>
+        <p class="sketch-hint" id="sketch-hint">在纸上画几笔，画好后才能交出去。</p>
         <div class="sketch-stage">
           <canvas id="sketch-canvas" width="720" height="480"></canvas>
           <canvas id="sketch-guide-canvas" width="720" height="480"></canvas>
@@ -94,13 +95,24 @@ export class Sketchbook {
     this.canvas.addEventListener('pointercancel', () => this.end());
   }
 
-  open(options: { title: string; submitLabel: string; guide: GuideKind; onSubmit: (dataUrl: string) => void }): void {
+  open(options: {
+    title: string;
+    submitLabel: string;
+    guide: GuideKind;
+    hint?: string;
+    onSubmit: (dataUrl: string) => void;
+  }): void {
     this.guideKind = options.guide;
     this.onSubmit = options.onSubmit;
     (this.root.querySelector('#sketch-title') as HTMLElement).textContent = options.title;
-    (this.root.querySelector('#sketch-submit') as HTMLButtonElement).textContent = options.submitLabel;
+    const submit = this.root.querySelector('#sketch-submit') as HTMLButtonElement;
+    submit.dataset.label = options.submitLabel;
+    submit.textContent = options.submitLabel;
+    (this.root.querySelector('#sketch-hint') as HTMLElement).textContent =
+      options.hint ?? '在纸上画几笔，画好后才能交出去。';
     this.clear(false);
     this.drawGuide();
+    this.refreshSubmit();
     this.root.classList.remove('hidden');
   }
 
@@ -151,6 +163,15 @@ export class Sketchbook {
   private end(): void {
     this.drawing = false;
     this.last = null;
+    this.refreshSubmit();
+  }
+
+  private refreshSubmit(): void {
+    const submit = this.root.querySelector('#sketch-submit') as HTMLButtonElement;
+    const ready = this.hasInk();
+    submit.disabled = !ready;
+    submit.textContent = ready ? submit.dataset.label || submit.textContent : '先在纸上画几笔';
+    if (ready && submit.dataset.label) submit.textContent = submit.dataset.label;
   }
 
   private dot(x: number, y: number): void {
@@ -176,11 +197,13 @@ export class Sketchbook {
   private undo(): void {
     const prev = this.undoStack.pop();
     if (prev) this.ctx.putImageData(prev, 0, 0);
+    this.refreshSubmit();
   }
 
   private clear(saveUndo = true): void {
     if (saveUndo) this.pushUndo();
     this.paintPaper();
+    this.refreshSubmit();
   }
 
   private paintPaper(): void {

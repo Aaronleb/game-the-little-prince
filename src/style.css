@@ -270,8 +270,7 @@ body,
 .hud.chapter-mode .mid,
 .hud.chapter-mode .dock,
 .hud.chapter-mode .stat,
-.hud.chapter-mode .hint,
-.hud.chapter-mode .brand p {
+.hud.chapter-mode .hint {
   display: none;
 }
 
@@ -280,7 +279,7 @@ body,
 }
 
 .chapter-ui .modal {
-  z-index: 4;
+  z-index: 6;
 }
 
 .switcher button {
@@ -320,6 +319,64 @@ body,
   margin-top: 4px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.chapter-steps {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.chapter-steps span {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chapter-steps span.on {
+  color: #2a1c12;
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.chapter-steps span.done {
+  color: var(--ink);
+}
+
+.how-list {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+  line-height: 1.55;
+}
+
+.how-list li {
+  margin: 6px 0;
+}
+
+.sketch-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.sketch-tools button:disabled,
+.chapter-dialogue button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chapter-dialogue button,
+.modal-card button[data-start-story],
+.modal-card button[data-home-guide],
+.modal-card button[data-fly] {
+  background: rgba(120, 78, 32, 0.88);
+  border-color: rgba(240, 195, 106, 0.7);
 }
 
 .chapter-dialogue {

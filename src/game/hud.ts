@@ -41,11 +41,11 @@ export class Hud {
     this.root.innerHTML = `
       <div class="topbar">
         <div class="brand">
-          <h1>B612 · 小王子的星球</h1>
-          <p>轻轻转动星球，看一场日落</p>
+          <h1 id="brand-title">B612 · 小王子的星球</h1>
+          <p id="brand-copy">轻轻转动星球，看一场日落</p>
           <div class="row switcher">
-            <button id="go-chapter" type="button">第 1 章</button>
-            <button id="go-home" type="button">B612</button>
+            <button id="go-chapter" type="button">故事</button>
+            <button id="go-home" type="button">回家 B612</button>
           </div>
         </div>
         <div class="top-actions">
@@ -130,8 +130,37 @@ export class Hud {
     });
   }
 
-  setView(view: 'chapter1' | 'b612'): void {
+  setView(view: 'chapter1' | 'b612', chapterComplete = false): void {
     this.root.classList.toggle('chapter-mode', view === 'chapter1');
+    const title = this.root.querySelector('#brand-title')!;
+    const copy = this.root.querySelector('#brand-copy')!;
+    const homeBtn = this.root.querySelector('#go-home') as HTMLButtonElement;
+    if (view === 'chapter1') {
+      title.textContent = '第 1 章 · 撒哈拉';
+      copy.textContent = '按步骤画画、遇见小王子，再回家';
+      homeBtn.textContent = chapterComplete ? '回家 B612' : '做完故事再回家';
+    } else {
+      title.textContent = 'B612 · 小王子的星球';
+      copy.textContent = '拖动星球看日落，点击玫瑰浇水';
+      homeBtn.textContent = '回家 B612';
+    }
+  }
+
+  showHomeGuide(onStart: () => void): void {
+    this.openModal(`
+      <h2>欢迎回家 · B612</h2>
+      <p>故事讲完了。这里是你要照料的小星球，先做这四件事就够了。</p>
+      <ol class="how-list">
+        <li><strong>转动星球。</strong>按住画面拖动，或用手指滑动，就能看见日落。</li>
+        <li><strong>给玫瑰浇水。</strong>点击玻璃罩里的那一朵，会得到星光。</li>
+        <li><strong>升级玫瑰。</strong>左边写着需要多少星光，够了就点「升级玫瑰」。</li>
+        <li><strong>清理星球。</strong>冒出猴面包树幼苗就点掉；火山冒烟就点一下清扫。</li>
+      </ol>
+      <p>候鸟远行和明信片可以以后再玩。现在先去点一下玫瑰。</p>
+      <div class="row"><button data-home-guide="1" type="button">我知道了，先给玫瑰浇水</button></div>
+    `);
+    const button = this.modalEl.querySelector('[data-home-guide]');
+    button?.addEventListener('click', onStart);
   }
 
   render(state: GameState, now = Date.now()): void {

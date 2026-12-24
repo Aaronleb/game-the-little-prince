@@ -134,7 +134,7 @@ export const VOLCANO_LAYOUT = [
 ] as const;
 
 export const ROSE_SPOT = { lat: 0.38, lon: 1.22 };
-export const PRINCE_START = { lat: 0.22, lon: 0.95 };
+export const PRINCE_START = { lat: -0.18, lon: 1.92 };
 
 export const PROP_SPOTS = {
   fox: { lat: 0.12, lon: 1.55 },

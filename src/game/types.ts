@@ -68,6 +68,8 @@ export interface GameSave {
   chapter1Drawings: Chapter1Drawings;
   chapter1Dream: string;
   sheepBoxOnPlanet: boolean;
+  chapter1IntroSeen: boolean;
+  homeGuideDone: boolean;
 }
 
 export interface DestinationDef {

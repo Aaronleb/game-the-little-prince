@@ -83,7 +83,9 @@ export class PlanetScene {
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
     this.canvas.style.display = 'block';
     this.canvas.style.width = '100%';
@@ -97,7 +99,7 @@ export class PlanetScene {
       0.1,
       120,
     );
-    this.camera.position.set(0.4, 1.35, 6.6);
+    this.camera.position.set(1.6, 1.55, 7.3);
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
@@ -122,22 +124,32 @@ export class PlanetScene {
     this.starlight = createStarlightParticles();
     this.scene.add(this.starlight);
 
-    const hemi = new THREE.HemisphereLight('#f3d7b0', '#5a3428', 0.72);
+    const hemi = new THREE.HemisphereLight('#f6dfc0', '#5a3428', 0.78);
     this.scene.add(hemi);
-    const fill = new THREE.AmbientLight('#6a4a58', 0.22);
+    const fill = new THREE.AmbientLight('#6a4a58', 0.18);
     this.scene.add(fill);
 
-    this.sunLight = new THREE.DirectionalLight('#ffd089', 1.85);
+    this.sunLight = new THREE.DirectionalLight('#ffd089', 1.7);
     this.sunLight.position.set(6, 1.4, 2);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 18;
+    this.sunLight.shadow.camera.left = -6;
+    this.sunLight.shadow.camera.right = 6;
+    this.sunLight.shadow.camera.top = 6;
+    this.sunLight.shadow.camera.bottom = -6;
     this.scene.add(this.sunLight);
 
     this.sunVisual = createSunVisual();
     this.scene.add(this.sunVisual);
 
     this.prince = createPrince(this.gradient);
+    this.prince.scale.setScalar(1.45);
     this.scene.add(this.prince);
     this.rose = createRose(1, this.gradient);
     placeOnPlanet(this.rose, ROSE_SPOT.lat, ROSE_SPOT.lon);
+    this.rose.scale.setScalar(1.2);
     this.scene.add(this.rose);
     this.roseLevelShown = 1;
 
@@ -192,7 +204,7 @@ export class PlanetScene {
   }
 
   pulseRose(): void {
-    this.rose.scale.setScalar(1.08);
+    this.rose.scale.setScalar(1.3);
     this.burstAt(this.rose, '#ffe6a0');
   }
 
@@ -212,7 +224,7 @@ export class PlanetScene {
     this.updateBursts(dt);
     this.updatePops(dt);
     this.updateSmoke(time);
-    this.rose.scale.lerp(new THREE.Vector3(1, 1, 1), 0.12);
+    this.rose.scale.lerp(new THREE.Vector3(1.2, 1.2, 1.2), 0.12);
 
     const starMat = this.stars.material as THREE.ShaderMaterial;
     starMat.uniforms.time.value = time;
@@ -262,6 +274,7 @@ export class PlanetScene {
     this.scene.remove(this.rose);
     this.rose = createRose(state.save.roseLevel, this.gradient);
     placeOnPlanet(this.rose, ROSE_SPOT.lat, ROSE_SPOT.lon);
+    this.rose.scale.setScalar(1.2);
     this.scene.add(this.rose);
     this.roseLevelShown = state.save.roseLevel;
   }
@@ -289,7 +302,7 @@ export class PlanetScene {
       this.baobabMeshes.set(baobab.id, mesh);
     }
     for (const mesh of this.baobabMeshes.values()) {
-      mesh.scale.lerp(new THREE.Vector3(1, 1, 1), 0.08);
+      mesh.scale.lerp(new THREE.Vector3(1.2, 1.2, 1.2), 0.08);
     }
   }
 
@@ -303,6 +316,7 @@ export class PlanetScene {
           child.userData.pickId = volcano.id;
         });
         placeOnPlanet(mesh, volcano.lat, volcano.lon);
+        mesh.scale.setScalar(1.25);
         this.scene.add(mesh);
         this.volcanoMeshes.set(volcano.id, mesh);
       }
@@ -322,6 +336,7 @@ export class PlanetScene {
     if (!this.sheepBox) {
       this.sheepBox = createSheepBox(this.gradient, 3);
       placeOnPlanet(this.sheepBox, SHEEP_BOX_SPOT.lat, SHEEP_BOX_SPOT.lon);
+      this.sheepBox.scale.setScalar(1.15);
       this.scene.add(this.sheepBox);
     }
     const glow = this.sheepBox.getObjectByName('boxGlow') as THREE.PointLight | undefined;
@@ -440,9 +455,9 @@ export class PlanetScene {
       anim.t += dt;
       const k = anim.t / 0.28;
       if (k < 0.35) {
-        anim.group.scale.setScalar(1 + k * 0.8);
+        anim.group.scale.setScalar(1.2 + k * 0.8);
       } else {
-        anim.group.scale.setScalar(Math.max(0, 1.28 - (k - 0.35) * 2.2));
+        anim.group.scale.setScalar(Math.max(0, 1.48 - (k - 0.35) * 2.2));
       }
       if (k >= 1) {
         this.scene.remove(anim.group);
