@@ -65,14 +65,46 @@ export function createNewSave(now = Date.now()): GameSave {
     sunsetBoostUntil: 0,
     daily: defaultDaily(now),
     chapter1Complete: false,
-    chapter1Beat: 'draw-boa',
+    chapter2Complete: false,
+    chapter1Beat: 'book',
+    chapter2Beat: 'crash',
     chapter1Drawings: {},
     chapter1Dream: '',
+    chapter1Prompt: '',
     sheepBoxOnPlanet: false,
     chapter1IntroSeen: false,
     homeGuideDone: false,
     speechEnabled: false,
   };
+}
+
+const OLD_CHAPTER2_BEATS = new Set([
+  'crash',
+  'meet-surprise',
+  'meet-prince',
+  'make-box',
+  'box-cheer',
+  'picture-book',
+  'star-fly',
+  'done',
+]);
+
+function migrateChapter1Beat(beat?: string): string {
+  if (!beat || beat === 'draw-boa') return 'book';
+  if (beat === 'adult-reply') return 'adult-hat';
+  if (OLD_CHAPTER2_BEATS.has(beat) || beat.startsWith('draw-sheep') || beat.startsWith('react-sheep')) {
+    return 'chapter1-book';
+  }
+  return beat;
+}
+
+function migrateChapter2Beat(oldBeat?: string, chapter2Beat?: string): string {
+  if (chapter2Beat) return chapter2Beat;
+  if (!oldBeat) return 'crash';
+  if (OLD_CHAPTER2_BEATS.has(oldBeat) || oldBeat.startsWith('draw-sheep') || oldBeat.startsWith('react-sheep')) {
+    return oldBeat;
+  }
+  return 'crash';
 }
 
 export class GameState {
@@ -356,11 +388,19 @@ export class GameState {
         baobabs: parsed.baobabs ?? [],
         postcards: parsed.postcards ?? [],
         completedDestinations: parsed.completedDestinations ?? [],
-        chapter1Complete: Boolean(parsed.chapter1Complete),
-        chapter1Beat: parsed.chapter1Beat || 'draw-boa',
+        chapter1Complete: Boolean(
+          parsed.chapter1Complete ||
+            parsed.chapter2Complete ||
+            migrateChapter2Beat(parsed.chapter1Beat, parsed.chapter2Beat) !== 'crash' ||
+            parsed.chapter1Beat === 'crash',
+        ),
+        chapter2Complete: Boolean(parsed.chapter2Complete || parsed.chapter1Complete),
+        chapter1Beat: migrateChapter1Beat(parsed.chapter1Beat),
+        chapter2Beat: migrateChapter2Beat(parsed.chapter1Beat, parsed.chapter2Beat),
         chapter1Drawings: parsed.chapter1Drawings ?? {},
         chapter1Dream: parsed.chapter1Dream ?? '',
-        sheepBoxOnPlanet: Boolean(parsed.sheepBoxOnPlanet || parsed.chapter1Complete),
+        chapter1Prompt: parsed.chapter1Prompt ?? '',
+        sheepBoxOnPlanet: Boolean(parsed.sheepBoxOnPlanet || parsed.chapter2Complete || parsed.chapter1Complete),
         chapter1IntroSeen: Boolean(parsed.chapter1IntroSeen),
         homeGuideDone: Boolean(parsed.homeGuideDone),
         speechEnabled: Boolean(parsed.speechEnabled),

@@ -39,6 +39,7 @@ export interface OfflineReport {
 
 export interface Chapter1Drawings {
   boa?: string;
+  boaXray?: string;
   sheep1?: string;
   sheep2?: string;
   sheep3?: string;
@@ -64,9 +65,12 @@ export interface GameSave {
   sunsetBoostUntil: number;
   daily: DailySave;
   chapter1Complete: boolean;
+  chapter2Complete: boolean;
   chapter1Beat: string;
+  chapter2Beat?: string;
   chapter1Drawings: Chapter1Drawings;
   chapter1Dream: string;
+  chapter1Prompt: string;
   sheepBoxOnPlanet: boolean;
   chapter1IntroSeen: boolean;
   homeGuideDone: boolean;

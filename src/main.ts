@@ -8,6 +8,7 @@ import { PlanetScene } from './game/scene';
 import { Sketchbook } from './game/sketchbook';
 import { GameState } from './game/state';
 import { pickLine, ROSE_LINES, WHISPERS } from './game/story';
+import { StudyScene } from './game/study';
 import type { DestinationId } from './game/types';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -23,9 +24,18 @@ audio.setMuted(state.save.muted);
 audio.setSpeechEnabled(state.save.speechEnabled);
 const scene = new PlanetScene(stage);
 const sahara = new SaharaScene(stage);
+const study = new StudyScene(stage);
 const sketch = new Sketchbook(app);
 
-let view: 'chapter1' | 'b612' = state.save.chapter1Complete ? 'b612' : 'chapter1';
+type View = 'chapter1' | 'chapter2' | 'b612';
+
+function startingView(): View {
+  if (state.save.chapter2Complete) return 'b612';
+  if (state.save.chapter1Complete) return 'chapter2';
+  return 'chapter1';
+}
+
+let view: View = startingView();
 let pendingPostcard: HTMLCanvasElement | null = null;
 let saveTimer = 0;
 let pointerDown: { x: number; y: number } | null = null;
@@ -59,7 +69,7 @@ const hud = new Hud(app, {
     state.save.muted = !state.save.muted;
     audio.setMuted(state.save.muted);
     if (!state.save.muted) {
-      audio.setAmbient(view === 'chapter1' ? 'desert' : 'stars');
+      audio.setAmbient(view === 'chapter2' ? 'desert' : 'stars');
     }
     persist();
   },
@@ -110,18 +120,22 @@ const hud = new Hud(app, {
   },
   onCloseModal: () => hud.closeModal(),
   onOpenBook: () => chapter.showBookOnly(),
-  onReplayChapter: () => showChapter(true),
-  onGoChapter: () => showChapter(false),
-  onGoHome: () => {
-    if (!state.save.chapter1Complete) {
-      hud.toast('故事还没讲完。先画画、遇见小王子、点亮木盒，再回家。');
-      return;
-    }
-    showHome();
-  },
+  onReplayChapter: () => showChapter1(true),
+  onGoChapter: () => showChapter1(false),
+  onGoChapter2: () => showChapter2(false),
+  onGoHome: () => showHome(),
 });
 
-const chapter = new Chapter1(app, state, sahara, sketch, audio, () => showHome());
+const chapter = new Chapter1(
+  app,
+  state,
+  study,
+  sahara,
+  sketch,
+  audio,
+  () => showChapter2(false),
+  () => showHome(),
+);
 
 scene.onSunset = () => {
   if (view !== 'b612') return;
@@ -146,30 +160,46 @@ function bindCanvas(canvas: HTMLCanvasElement): void {
     const dy = event.clientY - pointerDown.y;
     pointerDown = null;
     if (Math.hypot(dx, dy) > 8) return;
-    if (view === 'chapter1') chapter.handleCanvasClick(event.clientX, event.clientY);
+    if (view === 'chapter1' || view === 'chapter2') chapter.handleCanvasClick(event.clientX, event.clientY);
     else handlePick(event.clientX, event.clientY);
   });
 }
 
 bindCanvas(scene.canvas);
 bindCanvas(sahara.canvas);
+bindCanvas(study.canvas);
 
-function showChapter(replay: boolean): void {
-  view = 'chapter1';
+function hideWorlds(): void {
+  chapter.hide();
   scene.setActive(false);
-  sahara.setActive(true);
-  hud.setView('chapter1', state.save.chapter1Complete);
+  sahara.setActive(false);
+  study.setActive(false);
   hud.closeModal();
+}
+
+function showChapter1(replay: boolean): void {
+  view = 'chapter1';
+  hideWorlds();
+  study.setActive(true);
+  hud.setView('chapter1', state.save.chapter2Complete);
+  audio.setAmbient('stars');
+  chapter.start('chapter1', replay);
+}
+
+function showChapter2(replay: boolean): void {
+  view = 'chapter2';
+  hideWorlds();
+  sahara.setActive(true);
+  hud.setView('chapter2', state.save.chapter2Complete);
   audio.setAmbient('desert');
-  chapter.start(replay);
+  chapter.start('chapter2', replay);
 }
 
 function showHome(): void {
   view = 'b612';
-  chapter.hide();
-  sahara.setActive(false);
+  hideWorlds();
   scene.setActive(true);
-  hud.setView('b612', state.save.chapter1Complete);
+  hud.setView('b612', state.save.chapter2Complete);
   audio.setAmbient('stars');
   if (state.offline && !offlineShown) {
     hud.showOffline(state);
@@ -187,7 +217,8 @@ function showHome(): void {
   }
 }
 
-if (view === 'chapter1') showChapter(false);
+if (view === 'chapter1') showChapter1(false);
+else if (view === 'chapter2') showChapter2(false);
 else showHome();
 hud.render(state);
 
@@ -279,6 +310,10 @@ function loop(now: number): void {
     }
     scene.sync(state, dt, now / 1000);
     scene.render();
+  } else if (view === 'chapter1') {
+    chapter.update(dt);
+    study.update(dt, now / 1000);
+    study.render();
   } else {
     chapter.update(dt);
     sahara.update(dt, now / 1000);
@@ -298,8 +333,15 @@ requestAnimationFrame(loop);
 
 declare global {
   interface Window {
-    __b612?: { state: GameState; scene: PlanetScene; sahara: SaharaScene; chapter: Chapter1; audio: GameAudio };
+    __b612?: {
+      state: GameState;
+      scene: PlanetScene;
+      sahara: SaharaScene;
+      study: StudyScene;
+      chapter: Chapter1;
+      audio: GameAudio;
+    };
   }
 }
 
-window.__b612 = { state, scene, sahara, chapter, audio };
+window.__b612 = { state, scene, sahara, study, chapter, audio };

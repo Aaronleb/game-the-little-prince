@@ -199,7 +199,7 @@ export class SaharaScene {
     });
 
     window.addEventListener('resize', this.handleResize);
-    this.setShot('drawing');
+    this.setShot('crash');
   }
 
   setActive(active: boolean): void {
