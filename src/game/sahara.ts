@@ -143,12 +143,12 @@ export class SaharaScene {
   private journeyMode: JourneyMode = 'crash';
   private lightTrail = new THREE.Group();
   private lightMotes: THREE.Points | null = null;
-  private distantGlow = new THREE.Mesh(
-    new THREE.SphereGeometry(0.34, 16, 12),
-    new THREE.MeshBasicMaterial({
+  private distantGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: softSpriteTexture(),
       color: '#ffd089',
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.72,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       toneMapped: false,
@@ -265,7 +265,8 @@ export class SaharaScene {
 
     this.buildLightTrail();
     this.scene.add(this.lightTrail);
-    this.distantGlow.position.set(MEETING.x, sandHeight(MEETING.x, MEETING.z) + 2.15, MEETING.z);
+    this.distantGlow.position.set(MEETING.x, sandHeight(MEETING.x, MEETING.z) + 1.55, MEETING.z);
+    this.distantGlow.scale.set(2.8, 2.8, 1);
     this.distantLight.position.copy(this.distantGlow.position);
     this.companionGlow.position.set(0, 1.1, 0);
     this.prince.add(this.companionGlow);
@@ -359,10 +360,10 @@ export class SaharaScene {
     this.hideStoryBeacons();
     const showTrail = mode === 'crash' || mode === 'follow' || mode === 'meet';
     this.lightTrail.visible = showTrail;
-    this.distantGlow.visible = showTrail;
-    this.distantLight.visible = showTrail;
-    if (mode === 'together' || mode === 'draw' || mode === 'box') {
-      this.lightTrail.visible = false;
+    this.distantGlow.visible = mode === 'crash' || mode === 'follow';
+    this.distantLight.visible = mode === 'crash' || mode === 'follow';
+    if (mode === 'meet' || mode === 'together' || mode === 'draw' || mode === 'box') {
+      this.lightTrail.visible = mode === 'meet';
       this.distantGlow.visible = false;
       this.distantLight.visible = false;
     }
@@ -494,8 +495,10 @@ export class SaharaScene {
 
   showBox(): void {
     this.box.visible = true;
-    const x = this.prince.position.x - 0.82;
-    const z = this.prince.position.z + 0.42;
+    const midX = (this.walker.position.x + this.prince.position.x) * 0.5;
+    const midZ = (this.walker.position.z + this.prince.position.z) * 0.5;
+    const x = midX - Math.sin(this.follow.yaw) * 1.45 + Math.cos(this.follow.yaw) * 0.55;
+    const z = midZ - Math.cos(this.follow.yaw) * 1.45 - Math.sin(this.follow.yaw) * 0.55;
     this.box.position.set(x, sandHeight(x, z), z);
     this.faceBoxToCamera();
     this.boxMarker.position.set(this.box.position.x, this.box.position.y + 0.05, this.box.position.z);
@@ -669,13 +672,34 @@ export class SaharaScene {
 
   punchHole(): number {
     if (this.holes >= 3) return this.holes;
+    const x = -0.09 + this.holes * 0.09;
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.042, 0.008, 6, 16),
+      new THREE.MeshStandardMaterial({ color: '#6e4528', roughness: 0.8 }),
+    );
+    rim.position.set(x, 0.15, 0.134);
+    rim.name = `hole-rim-${this.holes}`;
     const hole = new THREE.Mesh(
-      new THREE.CircleGeometry(0.038, 16),
+      new THREE.CircleGeometry(0.046, 18),
       new THREE.MeshBasicMaterial({ color: '#fff6d2', toneMapped: false }),
     );
-    hole.position.set(-0.09 + this.holes * 0.09, 0.15, 0.138);
+    hole.position.set(x, 0.15, 0.14);
     hole.name = `hole-${this.holes}`;
-    this.box.add(hole);
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: softSpriteTexture(),
+        color: '#ffe7a8',
+        transparent: true,
+        opacity: 0.7,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    );
+    halo.position.set(x, 0.15, 0.16);
+    halo.scale.set(0.16, 0.16, 1);
+    halo.name = `hole-halo-${this.holes}`;
+    this.box.add(rim, hole, halo);
     this.holes += 1;
     this.boxMarker.visible = false;
     return this.holes;
@@ -743,6 +767,13 @@ export class SaharaScene {
     if (this.box.visible) this.faceBoxToCamera();
     const glow = this.box.getObjectByName('boxGlow') as THREE.PointLight | undefined;
     if (glow) glow.intensity = this.holes >= 3 ? 0.85 + Math.sin(time * 2.4) * 0.28 : 0.18;
+    for (let i = 0; i < this.holes; i += 1) {
+      const breath = 1 + Math.sin(time * 2.2 + i * 0.7) * 0.12;
+      const hole = this.box.getObjectByName(`hole-${i}`);
+      const halo = this.box.getObjectByName(`hole-halo-${i}`);
+      if (hole) hole.scale.setScalar(breath);
+      if (halo) halo.scale.setScalar(0.16 * breath);
+    }
     if (this.boxMarker.visible) {
       const pulse = 1 + Math.sin(time * 3.2) * 0.08;
       this.boxMarker.scale.setScalar(pulse);
@@ -1419,11 +1450,16 @@ export class SaharaScene {
     if (this.lightMotes) {
       (this.lightMotes.material as THREE.ShaderMaterial).uniforms.time.value = time;
     }
-    if (!this.distantGlow.visible) return;
-    const pulse = 1 + Math.sin(time * 2.1) * 0.12;
-    this.distantGlow.scale.setScalar(pulse);
-    (this.distantGlow.material as THREE.MeshBasicMaterial).opacity = 0.26 + Math.sin(time * 2.1) * 0.1;
-    this.distantLight.intensity = 2.1 + Math.sin(time * 2.4) * 0.45;
+    const meetDist = Math.hypot(this.walker.position.x - MEETING.x, this.walker.position.z - MEETING.z);
+    const showGlow = (this.journeyMode === 'crash' || this.journeyMode === 'follow') && meetDist > 12;
+    this.distantGlow.visible = showGlow;
+    this.distantLight.visible = showGlow;
+    if (showGlow) {
+      const pulse = 2.6 + Math.sin(time * 2.1) * 0.28;
+      this.distantGlow.scale.set(pulse, pulse, 1);
+      (this.distantGlow.material as THREE.SpriteMaterial).opacity = 0.58 + Math.sin(time * 2.1) * 0.12;
+      this.distantLight.intensity = 1.6 + Math.sin(time * 2.4) * 0.35;
+    }
     const ribbon = this.lightTrail.getObjectByName('lightRibbon') as THREE.Mesh | undefined;
     if (ribbon) {
       (ribbon.material as THREE.MeshBasicMaterial).opacity = 0.58 + Math.sin(time * 1.8) * 0.16;

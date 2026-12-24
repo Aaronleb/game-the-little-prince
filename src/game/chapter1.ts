@@ -43,6 +43,7 @@ export class Chapter1 {
   private togetherSpoken = false;
   private lookBackSpoken = false;
   private farewellSpoken = false;
+  private boxHold = 0;
 
   constructor(
     app: HTMLElement,
@@ -116,6 +117,7 @@ export class Chapter1 {
     this.togetherSpoken = false;
     this.lookBackSpoken = false;
     this.farewellSpoken = false;
+    this.boxHold = 0;
     if (replay) {
       if (which === 'chapter1') {
         this.state.save.chapter1Beat = 'book';
@@ -208,8 +210,7 @@ export class Chapter1 {
     if (this.view !== 'chapter2' || this.isBusy()) return false;
     if (this.beat === 'make-box' && this.sahara.pickBox(x, y)) {
       this.audio.woodTap();
-      const holes = this.sahara.punchHole();
-      if (holes >= 3) this.setBeat('farewell');
+      this.sahara.punchHole();
       return true;
     }
     return false;
@@ -406,6 +407,7 @@ export class Chapter1 {
       this.sahara.setJourneyMode('box');
       this.sahara.setPrinceMood('inspect', 3);
       this.objectiveText = '';
+      this.boxHold = 0;
       this.say('小王子', '也许……做一个盒子更好。', 3400, 'prince');
       return;
     }
@@ -431,7 +433,7 @@ export class Chapter1 {
     }
   }
 
-  private updateChapter2(_dt: number): void {
+  private updateChapter2(dt: number): void {
     if (this.isBusy()) return;
     if (this.beat === 'crash' && (this.sahara.crashElapsed() > 3.2 || this.sahara.walkedFromCrash() > 3.6)) {
       this.setBeat('follow-light');
@@ -452,7 +454,8 @@ export class Chapter1 {
       return;
     }
     if (this.beat === 'make-box' && this.sahara.boxHoles() >= 3) {
-      this.setBeat('farewell');
+      this.boxHold += dt;
+      if (this.boxHold > 3.2) this.setBeat('farewell');
       return;
     }
     if (this.beat === 'farewell' && this.sahara.farewellProgress() > 0.96 && this.flyWait === 0) {
