@@ -64,6 +64,11 @@ export function createNewSave(now = Date.now()): GameSave {
     volcanoBoostUntil: 0,
     sunsetBoostUntil: 0,
     daily: defaultDaily(now),
+    chapter1Complete: false,
+    chapter1Beat: 'draw-boa',
+    chapter1Drawings: {},
+    chapter1Dream: '',
+    sheepBoxOnPlanet: false,
   };
 }
 
@@ -348,6 +353,11 @@ export class GameState {
         baobabs: parsed.baobabs ?? [],
         postcards: parsed.postcards ?? [],
         completedDestinations: parsed.completedDestinations ?? [],
+        chapter1Complete: Boolean(parsed.chapter1Complete),
+        chapter1Beat: parsed.chapter1Beat || 'draw-boa',
+        chapter1Drawings: parsed.chapter1Drawings ?? {},
+        chapter1Dream: parsed.chapter1Dream ?? '',
+        sheepBoxOnPlanet: Boolean(parsed.sheepBoxOnPlanet || parsed.chapter1Complete),
       };
     } catch {
       return createNewSave(now);

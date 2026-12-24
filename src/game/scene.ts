@@ -4,6 +4,7 @@ import {
   PROP_SPOTS,
   PRINCE_START,
   ROSE_SPOT,
+  SHEEP_BOX_SPOT,
   SUN_ORBIT_SECONDS,
 } from './constants';
 import {
@@ -11,6 +12,7 @@ import {
   createBird,
   createPrince,
   createRose,
+  createSheepBox,
   createStreetlamp,
   createSunVisual,
   createVolcano,
@@ -55,6 +57,7 @@ export class PlanetScene {
   private baobabMeshes = new Map<string, THREE.Group>();
   private volcanoMeshes = new Map<string, THREE.Group>();
   private propMeshes = new Map<string, THREE.Group>();
+  private sheepBox: THREE.Group | null = null;
   private bursts: Burst[] = [];
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -202,6 +205,7 @@ export class PlanetScene {
     this.syncBaobabs(state);
     this.syncVolcanoes(state, time);
     this.syncProps(state);
+    this.syncSheepBox(state, time);
     this.syncRose(state);
     this.updatePrince(state, dt, time);
     this.updateSun(time);
@@ -220,6 +224,11 @@ export class PlanetScene {
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
     this.detectSunset();
+  }
+
+  setActive(active: boolean): void {
+    this.canvas.style.display = active ? 'block' : 'none';
+    this.controls.enabled = active;
   }
 
   captureFrame(): HTMLCanvasElement {
@@ -306,6 +315,17 @@ export class PlanetScene {
         smoke.position.y = Math.sin(time * 1.4) * 0.01;
       }
     }
+  }
+
+  private syncSheepBox(state: GameState, time: number): void {
+    if (!state.save.sheepBoxOnPlanet) return;
+    if (!this.sheepBox) {
+      this.sheepBox = createSheepBox(this.gradient, 3);
+      placeOnPlanet(this.sheepBox, SHEEP_BOX_SPOT.lat, SHEEP_BOX_SPOT.lon);
+      this.scene.add(this.sheepBox);
+    }
+    const glow = this.sheepBox.getObjectByName('boxGlow') as THREE.PointLight | undefined;
+    if (glow) glow.intensity = 0.28 + Math.sin(time * 2.2) * 0.12;
   }
 
   private syncProps(state: GameState): void {

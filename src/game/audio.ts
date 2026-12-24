@@ -50,6 +50,24 @@ export class GameAudio {
     src.start();
   }
 
+  crayon(): void {
+    this.tone([{ freq: 640, dur: 0.05, type: 'triangle', gain: 0.02 }]);
+  }
+
+  woodTap(): void {
+    this.tone([
+      { freq: 180, dur: 0.07, type: 'square', gain: 0.035 },
+      { freq: 320, dur: 0.08, type: 'triangle', gain: 0.03, delay: 0.02 },
+    ]);
+  }
+
+  laugh(): void {
+    this.tone([
+      { freq: 520, dur: 0.08, type: 'sine', gain: 0.04 },
+      { freq: 660, dur: 0.1, type: 'sine', gain: 0.035, delay: 0.08 },
+    ]);
+  }
+
   upgrade(): void {
     this.tone([
       { freq: 392, dur: 0.16, type: 'triangle', gain: 0.045 },

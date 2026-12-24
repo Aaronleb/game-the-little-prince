@@ -37,6 +37,13 @@ export interface OfflineReport {
   capped: boolean;
 }
 
+export interface Chapter1Drawings {
+  boa?: string;
+  sheep1?: string;
+  sheep2?: string;
+  sheep3?: string;
+}
+
 export interface GameSave {
   version: 1;
   starlight: number;
@@ -56,6 +63,11 @@ export interface GameSave {
   volcanoBoostUntil: number;
   sunsetBoostUntil: number;
   daily: DailySave;
+  chapter1Complete: boolean;
+  chapter1Beat: string;
+  chapter1Drawings: Chapter1Drawings;
+  chapter1Dream: string;
+  sheepBoxOnPlanet: boolean;
 }
 
 export interface DestinationDef {
@@ -82,7 +94,7 @@ export interface RoseStage {
   offlineHours: number;
 }
 
-export type PickKind = 'rose' | 'baobab' | 'volcano' | 'prince' | 'prop';
+export type PickKind = 'rose' | 'baobab' | 'volcano' | 'prince' | 'prop' | 'sheepbox';
 
 export interface PickHit {
   kind: PickKind;

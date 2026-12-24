@@ -307,6 +307,32 @@ export function createWell(gradient: THREE.Texture): THREE.Group {
   return group;
 }
 
+export function createSheepBox(gradient: THREE.Texture, holes = 3): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'sheepBox';
+  const wood = toon('#c48a4a', gradient);
+  const dark = toon('#8a5a32', gradient);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.22), wood);
+  body.position.y = 0.1;
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.04, 0.24), dark);
+  lid.position.y = 0.22;
+  lid.name = 'lid';
+  group.add(body, lid);
+  const holeMat = new THREE.MeshBasicMaterial({ color: '#ffe6a0' });
+  for (let i = 0; i < holes; i += 1) {
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.025, 10), holeMat);
+    hole.position.set(-0.07 + i * 0.07, 0.12, 0.112);
+    hole.name = `hole-${i}`;
+    group.add(hole);
+  }
+  const glow = new THREE.PointLight('#ffd27a', 0.35, 0.8);
+  glow.position.set(0, 0.12, 0.05);
+  glow.name = 'boxGlow';
+  group.add(glow);
+  markPick(group, 'sheepbox', 'sheepbox');
+  return group;
+}
+
 export function createBird(): THREE.Group {
   const group = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color: '#f4efe4' });

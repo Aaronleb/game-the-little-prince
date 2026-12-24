@@ -262,6 +262,161 @@ body,
   display: none !important;
 }
 
+.hud .topbar {
+  position: relative;
+  z-index: 9;
+}
+
+.hud.chapter-mode .mid,
+.hud.chapter-mode .dock,
+.hud.chapter-mode .stat,
+.hud.chapter-mode .hint,
+.hud.chapter-mode .brand p {
+  display: none;
+}
+
+.chapter-ui {
+  z-index: 4;
+}
+
+.chapter-ui .modal {
+  z-index: 4;
+}
+
+.switcher button {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.chapter-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 78px 12px 16px;
+}
+
+.chapter-banner,
+.chapter-dialogue,
+.sketch-card {
+  pointer-events: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow);
+}
+
+.chapter-banner {
+  align-self: center;
+  border-radius: 16px;
+  padding: 10px 14px;
+  text-align: center;
+}
+
+.chapter-banner span {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chapter-dialogue {
+  border-radius: 18px;
+  padding: 14px;
+}
+
+.chapter-dialogue p {
+  margin: 0 0 10px;
+  line-height: 1.55;
+}
+
+.chapter-dialogue button,
+.sketch-tools button,
+.sketch-head button {
+  color: var(--ink);
+  border: 1px solid var(--line);
+  background: rgba(48, 30, 42, 0.72);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sketch-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 6, 14, 0.5);
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  z-index: 5;
+}
+
+.sketch-card {
+  width: min(760px, 100%);
+  border-radius: 22px;
+  padding: 12px;
+}
+
+.sketch-head,
+.sketch-tools,
+.swatches {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.sketch-stage {
+  position: relative;
+  margin: 10px 0;
+  background: #f6edd8;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.sketch-stage canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+}
+
+#sketch-guide-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  padding: 0;
+}
+
+.book-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.book-draw img {
+  width: 100%;
+  max-height: 110px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #f6edd8;
+}
+
+.chapter-ui .modal {
+  pointer-events: auto;
+}
+
 @media (max-width: 760px) {
   .brand h1 {
     font-size: 14px;

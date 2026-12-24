@@ -142,6 +142,10 @@ export const PROP_SPOTS = {
   desert: { lat: -0.08, lon: -0.72 },
 } as const;
 
+export const SHEEP_BOX_SPOT = { lat: 0.52, lon: 0.78 };
+
+export const DRAWINGS_KEY = 'b612-chapter1-drawings-v1';
+
 export function upgradeCost(level: number): number {
   return Math.round(120 * Math.pow(1.65, level - 1));
 }

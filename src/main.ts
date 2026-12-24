@@ -1,8 +1,11 @@
 import './style.css';
 import { GameAudio } from './game/audio';
+import { Chapter1 } from './game/chapter1';
 import { Hud } from './game/hud';
 import { composePostcard, downloadPostcard, unlockedQuotes } from './game/postcard';
+import { SaharaScene } from './game/sahara';
 import { PlanetScene } from './game/scene';
+import { Sketchbook } from './game/sketchbook';
 import { GameState } from './game/state';
 import type { DestinationId } from './game/types';
 
@@ -17,10 +20,14 @@ const state = new GameState();
 const audio = new GameAudio();
 audio.setMuted(state.save.muted);
 const scene = new PlanetScene(stage);
+const sahara = new SaharaScene(stage);
+const sketch = new Sketchbook(app);
 
+let view: 'chapter1' | 'b612' = state.save.chapter1Complete ? 'b612' : 'chapter1';
 let pendingPostcard: HTMLCanvasElement | null = null;
 let saveTimer = 0;
 let pointerDown: { x: number; y: number } | null = null;
+let offlineShown = false;
 
 const hud = new Hud(app, {
   onUpgrade: () => {
@@ -82,9 +89,16 @@ const hud = new Hud(app, {
     if (pendingPostcard) downloadPostcard(pendingPostcard, state.save.sunsets);
   },
   onCloseModal: () => hud.closeModal(),
+  onOpenBook: () => chapter.showBookOnly(),
+  onReplayChapter: () => showChapter(true),
+  onGoChapter: () => showChapter(false),
+  onGoHome: () => showHome(),
 });
 
+const chapter = new Chapter1(app, state, sahara, sketch, audio, () => showHome());
+
 scene.onSunset = () => {
+  if (view !== 'b612') return;
   const result = state.noteSunset();
   audio.chime();
   hud.toast(`你看见了一次日落 · 第 ${state.save.sunsets} 次`);
@@ -92,21 +106,48 @@ scene.onSunset = () => {
   persist();
 };
 
-scene.canvas.addEventListener('pointerdown', (event) => {
-  pointerDown = { x: event.clientX, y: event.clientY };
-  audio.unlock();
-});
+function bindCanvas(canvas: HTMLCanvasElement): void {
+  canvas.addEventListener('pointerdown', (event) => {
+    pointerDown = { x: event.clientX, y: event.clientY };
+    audio.unlock();
+  });
+  canvas.addEventListener('pointerup', (event) => {
+    if (!pointerDown) return;
+    const dx = event.clientX - pointerDown.x;
+    const dy = event.clientY - pointerDown.y;
+    pointerDown = null;
+    if (Math.hypot(dx, dy) > 8) return;
+    if (view === 'chapter1') chapter.handleCanvasClick(event.clientX, event.clientY);
+    else handlePick(event.clientX, event.clientY);
+  });
+}
 
-scene.canvas.addEventListener('pointerup', (event) => {
-  if (!pointerDown) return;
-  const dx = event.clientX - pointerDown.x;
-  const dy = event.clientY - pointerDown.y;
-  pointerDown = null;
-  if (Math.hypot(dx, dy) > 8) return;
-  handlePick(event.clientX, event.clientY);
-});
+bindCanvas(scene.canvas);
+bindCanvas(sahara.canvas);
 
-if (state.offline) hud.showOffline(state);
+function showChapter(replay: boolean): void {
+  view = 'chapter1';
+  scene.setActive(false);
+  sahara.setActive(true);
+  hud.setView('chapter1');
+  hud.closeModal();
+  chapter.start(replay);
+}
+
+function showHome(): void {
+  view = 'b612';
+  chapter.hide();
+  sahara.setActive(false);
+  scene.setActive(true);
+  hud.setView('b612');
+  if (state.offline && !offlineShown) {
+    hud.showOffline(state);
+    offlineShown = true;
+  }
+}
+
+if (view === 'chapter1') showChapter(false);
+else showHome();
 hud.render(state);
 
 function handlePick(x: number, y: number): void {
@@ -147,6 +188,9 @@ function handlePick(x: number, y: number): void {
   if (hit.kind === 'prince') {
     hud.toast(state.traveling ? '小王子正跟着候鸟远行。' : '小王子正在星球上慢慢散步。');
   }
+  if (hit.kind === 'sheepbox') {
+    hud.toast('盒子里的小羊还在轻轻呼吸，星光一闪一闪。');
+  }
 }
 
 function takePostcard(): void {
@@ -163,13 +207,18 @@ function persist(): void {
 
 function loop(now: number): void {
   const dt = scene.getDelta();
-  const tick = state.tick();
-  if (tick.events.includes('baobab')) hud.toast('猴面包树幼苗探出了头，记得及时拔掉。');
-  for (const event of tick.events) {
-    if (event !== 'baobab') hud.toast(event);
+  if (view === 'b612') {
+    const tick = state.tick();
+    if (tick.events.includes('baobab')) hud.toast('猴面包树幼苗探出了头，记得及时拔掉。');
+    for (const event of tick.events) {
+      if (event !== 'baobab') hud.toast(event);
+    }
+    scene.sync(state, dt, now / 1000);
+    scene.render();
+  } else {
+    sahara.update(dt, now / 1000);
+    sahara.render();
   }
-  scene.sync(state, dt, now / 1000);
-  scene.render();
   hud.render(state);
   saveTimer += dt;
   if (saveTimer > 4) {
@@ -184,8 +233,8 @@ requestAnimationFrame(loop);
 
 declare global {
   interface Window {
-    __b612?: { state: GameState; scene: PlanetScene };
+    __b612?: { state: GameState; scene: PlanetScene; sahara: SaharaScene };
   }
 }
 
-window.__b612 = { state, scene };
+window.__b612 = { state, scene, sahara };

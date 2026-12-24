@@ -16,6 +16,10 @@ export interface HudHandlers {
   onBoost: (kind: 'sunset' | 'travel' | 'clean') => void;
   onDownloadPostcard: () => void;
   onCloseModal: () => void;
+  onOpenBook: () => void;
+  onReplayChapter: () => void;
+  onGoChapter: () => void;
+  onGoHome: () => void;
 }
 
 export class Hud {
@@ -39,6 +43,10 @@ export class Hud {
         <div class="brand">
           <h1>B612 · 小王子的星球</h1>
           <p>轻轻转动星球，看一场日落</p>
+          <div class="row switcher">
+            <button id="go-chapter" type="button">第 1 章</button>
+            <button id="go-home" type="button">B612</button>
+          </div>
         </div>
         <div class="top-actions">
           <div class="stat">
@@ -71,6 +79,8 @@ export class Hud {
             <div class="row">
               <button id="open-travel" type="button">乘候鸟远行</button>
               <button id="open-album" type="button">明信片图鉴</button>
+              <button id="open-book" type="button">故事绘本</button>
+              <button id="replay-chapter" type="button">重温第 1 章</button>
             </div>
           </div>
         </div>
@@ -102,6 +112,10 @@ export class Hud {
     this.root.querySelector('#boosts')!.addEventListener('click', handlers.onOpenBoosts);
     this.root.querySelector('#snapshot')!.addEventListener('click', handlers.onSnapshot);
     this.muteBtn.addEventListener('click', handlers.onMute);
+    this.root.querySelector('#open-book')!.addEventListener('click', handlers.onOpenBook);
+    this.root.querySelector('#replay-chapter')!.addEventListener('click', handlers.onReplayChapter);
+    this.root.querySelector('#go-chapter')!.addEventListener('click', handlers.onGoChapter);
+    this.root.querySelector('#go-home')!.addEventListener('click', handlers.onGoHome);
     this.hintEl.addEventListener('click', handlers.onDismissHint);
     this.modalEl.addEventListener('click', (event) => {
       const target = event.target as HTMLElement;
@@ -114,6 +128,10 @@ export class Hud {
       if (target.dataset.boost === 'clean') handlers.onBoost('clean');
       if (target.dataset.download === '1') handlers.onDownloadPostcard();
     });
+  }
+
+  setView(view: 'chapter1' | 'b612'): void {
+    this.root.classList.toggle('chapter-mode', view === 'chapter1');
   }
 
   render(state: GameState, now = Date.now()): void {
