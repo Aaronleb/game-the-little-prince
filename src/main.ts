@@ -134,6 +134,7 @@ const chapter = new Chapter1(
   sahara,
   sketch,
   audio,
+  hud,
   () => showChapter2(false),
   () => showHome(),
 );
@@ -367,8 +368,7 @@ function loop(now: number): void {
       if (study.nearest()) interactNearest();
       else study.clickWorld(click.x, click.y);
     } else if (view === 'chapter2') {
-      if (sahara.nearest()) interactNearest();
-      else sahara.clickWorld(click.x, click.y);
+      if (!chapter.handleSaharaClick(click.x, click.y)) sahara.clickWorld(click.x, click.y);
     } else if (scene.nearest()) {
       interactNearest();
     } else {
@@ -377,7 +377,7 @@ function loop(now: number): void {
       else scene.clickWorld(click.x, click.y);
     }
   }
-  if (!busy && input.consumeInteract()) interactNearest();
+  if (!busy && input.consumeInteract() && view !== 'chapter2') interactNearest();
 
   if (view === 'b612') {
     const tick = state.tick();
@@ -399,7 +399,7 @@ function loop(now: number): void {
     study.updateExplore(dt, now / 1000, input);
     study.update(dt, now / 1000);
     study.render();
-    hud.setObjective(chapter.objective());
+    hud.setObjective(chapter.objective(), false);
     const near = study.nearest();
     hud.setPrompt(near?.label ?? null, () => interactNearest());
   } else {
@@ -407,9 +407,8 @@ function loop(now: number): void {
     sahara.updateExplore(dt, now / 1000, input);
     sahara.update(dt, now / 1000);
     sahara.render();
-    hud.setObjective(chapter.objective());
-    const near = sahara.nearest();
-    hud.setPrompt(near?.label ?? null, () => interactNearest());
+    hud.setObjective(chapter.objective(), chapter.objectiveFades());
+    hud.setPrompt(null);
   }
   hud.render(state);
   saveTimer += dt;

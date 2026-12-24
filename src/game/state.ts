@@ -16,6 +16,7 @@ import {
   upgradeCost,
 } from './constants';
 import { randRange } from './math';
+import { migrateJourneyBeat } from './journey';
 import type {
   DestinationId,
   GameSave,
@@ -99,10 +100,10 @@ function migrateChapter1Beat(beat?: string): string {
 }
 
 function migrateChapter2Beat(oldBeat?: string, chapter2Beat?: string): string {
-  if (chapter2Beat) return chapter2Beat;
+  if (chapter2Beat) return migrateJourneyBeat(chapter2Beat);
   if (!oldBeat) return 'crash';
   if (OLD_CHAPTER2_BEATS.has(oldBeat) || oldBeat.startsWith('draw-sheep') || oldBeat.startsWith('react-sheep')) {
-    return oldBeat;
+    return migrateJourneyBeat(oldBeat);
   }
   return 'crash';
 }

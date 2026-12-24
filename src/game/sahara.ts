@@ -4,17 +4,28 @@ import {
   ExplorerInput,
   FlatWalker,
   FollowCamera,
+  animateWalker,
   makeBeacon,
   nearestInteractable,
   raycastGround,
   type Interactable,
 } from './explorer';
+import {
+  CRASH_START,
+  HOLLOW,
+  LIGHT_PATH,
+  MEETING,
+  SAHARA_WALK_SPEED,
+  TOGETHER_PATH,
+  WALK_LIMIT,
+} from './journey';
 import { createToonGradient } from './planet';
 import { BloomComposer } from './postfx';
 import { createTwilightSky, type TwilightSky } from './sky';
 
 export type SaharaShot = 'drawing' | 'hat' | 'xray' | 'crash' | 'meet' | 'box' | 'starfly';
 export type PrinceMood = 'idle' | 'inspect' | 'reject' | 'joy' | 'point' | 'wave';
+export type JourneyMode = 'crash' | 'follow' | 'meet' | 'together' | 'draw' | 'box' | 'farewell';
 
 interface CamShot {
   position: THREE.Vector3;
@@ -117,17 +128,43 @@ export class SaharaScene {
   private mapProp = new THREE.Group();
   private canteen = new THREE.Group();
   private starBeam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.22, 8, 12, 1, true),
+    new THREE.CylinderGeometry(0.035, 0.12, 7.2, 12, 1, true),
     new THREE.MeshBasicMaterial({
       color: '#ffe9a8',
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.16,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       toneMapped: false,
     }),
   );
-  private princeHome = new THREE.Vector3(6.9, 0, -5.3);
+  private princeHome = new THREE.Vector3(MEETING.x, 0, MEETING.z);
+  private journeyMode: JourneyMode = 'crash';
+  private lightTrail = new THREE.Group();
+  private lightMotes: THREE.Points | null = null;
+  private distantGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: softSpriteTexture(),
+      color: '#ffd089',
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    }),
+  );
+  private distantLight = new THREE.PointLight('#ffc078', 2.4, 28, 1.4);
+  private companionGlow = new THREE.PointLight('#ffe2a0', 0.85, 8, 1.6);
+  private farewellMotes: THREE.Points | null = null;
+  private princeSpeed = 0;
+  private princeHeading = 0;
+  private togetherIndex = 1;
+  private lookBack = 0;
+  private boxNearTime = 0;
+  private farewellTime = 0;
+  private keyLight: THREE.DirectionalLight | null = null;
+  private crashTime = 0;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -149,14 +186,14 @@ export class SaharaScene {
       42,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.1,
-      160,
+      260,
     );
     this.camera.fov = 54;
     this.camera.updateProjectionMatrix();
     this.camera.position.set(1.2, 3.4, 6.2);
 
     this.sky = createTwilightSky({
-      radius: 92,
+      radius: 148,
       sunDirection: SUN_DIR,
       night: 0.16,
       sunDisc: true,
@@ -173,14 +210,14 @@ export class SaharaScene {
     this.scene.add(this.prince);
 
     const pilot = createPilot();
-    const startX = -0.35;
-    const startZ = 2.15;
+    const startX = CRASH_START.x;
+    const startZ = CRASH_START.z;
     this.walker = new FlatWalker(pilot, startX, startZ);
     this.scene.add(pilot);
     this.scene.add(this.walker.marker);
-    this.follow = new FollowCamera(this.camera, 5.1);
-    this.follow.yaw = 0.2;
-    this.follow.pitch = 0.32;
+    this.follow = new FollowCamera(this.camera, 5.4);
+    this.follow.yaw = 0.04;
+    this.follow.pitch = 0.3;
 
     this.box = createSheepBox(this.gradient, 0);
     this.box.position.set(-0.05, sandHeight(-0.05, 0.18), 0.18);
@@ -222,14 +259,27 @@ export class SaharaScene {
     this.starBeam.visible = false;
     this.scene.add(this.starBeam);
     this.wrenchGlow.rotation.y = Math.PI / 2;
-    this.wrenchGlow.visible = true;
+    this.wrenchGlow.visible = false;
     this.wrenchGlow.position.set(-1.05, sandHeight(-2.15, -1.25) + 0.62, -0.95);
     this.scene.add(this.wrenchGlow);
+
+    this.buildLightTrail();
+    this.scene.add(this.lightTrail);
+    this.distantGlow.position.set(MEETING.x, sandHeight(MEETING.x, MEETING.z) + 1.55, MEETING.z);
+    this.distantGlow.scale.set(2.8, 2.8, 1);
+    this.distantLight.position.copy(this.distantGlow.position);
+    this.companionGlow.position.set(0, 1.1, 0);
+    this.prince.add(this.companionGlow);
+    this.scene.add(this.distantGlow, this.distantLight);
+    this.farewellMotes = this.makeFarewellMotes();
+    this.farewellMotes.visible = false;
+    this.scene.add(this.farewellMotes);
 
     this.mapProp = this.makeMap();
     this.canteen = this.makeCanteen();
     this.scene.add(this.mapProp, this.canteen);
     this.setupInteractables();
+    this.hideStoryBeacons();
 
     this.composer = new BloomComposer(
       this.renderer,
@@ -268,23 +318,166 @@ export class SaharaScene {
 
   resetExplore(): void {
     this.exploring = true;
-    this.walker.position.set(-0.35, 0, 2.15);
+    this.walker.position.set(CRASH_START.x, 0, CRASH_START.z);
     this.walker.clickTarget = null;
+    this.princeHome.set(MEETING.x, sandHeight(MEETING.x, MEETING.z), MEETING.z);
     this.prince.position.copy(this.princeHome);
+    this.prince.rotation.set(0, 2.4, 0);
     this.box.visible = false;
     this.boxMarker.visible = false;
     this.starMarker.visible = false;
     this.starBeam.visible = false;
+    this.card.visible = false;
+    this.journeyMode = 'crash';
+    this.togetherIndex = 1;
+    this.lookBack = 0;
+    this.boxNearTime = 0;
+    this.farewellTime = 0;
+    this.crashTime = 0;
+    this.princeSpeed = 0;
+    this.lightTrail.visible = true;
+    this.distantGlow.visible = true;
+    this.distantLight.visible = true;
+    if (this.farewellMotes) this.farewellMotes.visible = false;
+    this.hideStoryBeacons();
     this.setInteractEnabled('box', false);
     this.setInteractEnabled('star', false);
-    this.setInteractEnabled('prince', true);
+    this.setInteractEnabled('prince', false);
+    this.follow.yaw = 0.04;
+    this.follow.pitch = 0.3;
+  }
+
+  hideStoryBeacons(): void {
+    for (const beacon of this.beacons.values()) beacon.visible = false;
+    for (const item of this.interactables) item.enabled = false;
+    this.boxMarker.visible = false;
+    this.wrenchGlow.visible = false;
+  }
+
+  setJourneyMode(mode: JourneyMode): void {
+    this.journeyMode = mode;
+    this.exploring = true;
+    this.hideStoryBeacons();
+    const showTrail = mode === 'crash' || mode === 'follow' || mode === 'meet';
+    this.lightTrail.visible = showTrail;
+    this.distantGlow.visible = mode === 'crash' || mode === 'follow';
+    this.distantLight.visible = mode === 'crash' || mode === 'follow';
+    if (mode === 'meet' || mode === 'together' || mode === 'draw' || mode === 'box') {
+      this.lightTrail.visible = mode === 'meet';
+      this.distantGlow.visible = false;
+      this.distantLight.visible = false;
+    }
+    if (mode === 'box' || mode === 'farewell') this.showBox();
+    if (mode === 'farewell') this.beginFarewell();
+    if (mode === 'meet' || mode === 'draw') this.setPrinceMood('inspect', 2.4);
+    if (mode === 'together') this.togetherIndex = 1;
+  }
+
+  restoreJourney(beat: string): void {
+    this.resetExplore();
+    if (beat === 'crash') {
+      this.setJourneyMode('crash');
+      return;
+    }
+    if (beat === 'follow-light') {
+      this.setJourneyMode('follow');
+      return;
+    }
+    if (beat === 'meet') {
+      this.placePlayerNear(MEETING.x - 1.6, MEETING.z + 2.2);
+      this.setJourneyMode('meet');
+      return;
+    }
+    if (beat === 'together') {
+      this.placePlayerNear(MEETING.x - 1.2, MEETING.z + 1.4);
+      this.prince.position.set(MEETING.x + 0.8, sandHeight(MEETING.x + 0.8, MEETING.z - 1.2), MEETING.z - 1.2);
+      this.setJourneyMode('together');
+      return;
+    }
+    if (beat.startsWith('draw-sheep') || beat.startsWith('react-sheep')) {
+      this.placePlayerNear(HOLLOW.x + 1.1, HOLLOW.z + 1.6);
+      this.prince.position.set(HOLLOW.x - 0.7, sandHeight(HOLLOW.x - 0.7, HOLLOW.z + 0.2), HOLLOW.z + 0.2);
+      this.setJourneyMode('draw');
+      return;
+    }
+    if (beat === 'make-box') {
+      this.placePlayerNear(HOLLOW.x + 1.1, HOLLOW.z + 1.6);
+      this.prince.position.set(HOLLOW.x - 0.7, sandHeight(HOLLOW.x - 0.7, HOLLOW.z + 0.2), HOLLOW.z + 0.2);
+      this.setJourneyMode('box');
+      return;
+    }
+    if (beat === 'farewell' || beat === 'done') {
+      this.placePlayerNear(HOLLOW.x + 1.1, HOLLOW.z + 1.6);
+      this.prince.position.set(HOLLOW.x - 0.7, sandHeight(HOLLOW.x - 0.7, HOLLOW.z + 0.2), HOLLOW.z + 0.2);
+      this.setJourneyMode('farewell');
+    }
+  }
+
+  lightWaypoints(): Array<{ x: number; z: number }> {
+    return LIGHT_PATH.map(([x, z]) => ({ x, z }));
+  }
+
+  togetherWaypoints(): Array<{ x: number; z: number }> {
+    return TOGETHER_PATH.map(([x, z]) => ({ x, z }));
+  }
+
+  princePosition(): THREE.Vector3 {
+    return this.prince.position.clone();
+  }
+
+  distanceToPrince(): number {
+    return Math.hypot(this.walker.position.x - this.prince.position.x, this.walker.position.z - this.prince.position.z);
+  }
+
+  nearMeeting(radius = 3.4): boolean {
+    return Math.hypot(this.walker.position.x - MEETING.x, this.walker.position.z - MEETING.z) <= radius;
+  }
+
+  nearHollow(radius = 3.6): boolean {
+    const playerNear = Math.hypot(this.walker.position.x - HOLLOW.x, this.walker.position.z - HOLLOW.z) <= radius;
+    const princeNear = Math.hypot(this.prince.position.x - HOLLOW.x, this.prince.position.z - HOLLOW.z) <= radius + 1.4;
+    return playerNear && princeNear;
+  }
+
+  nearBox(radius = 3.0): boolean {
+    if (!this.box.visible) return false;
+    return Math.hypot(this.walker.position.x - this.box.position.x, this.walker.position.z - this.box.position.z) <= radius;
+  }
+
+  walkedFromCrash(): number {
+    return Math.hypot(this.walker.position.x - CRASH_START.x, this.walker.position.z - CRASH_START.z);
+  }
+
+  crashElapsed(): number {
+    return this.crashTime;
+  }
+
+  companionWaiting(): boolean {
+    return this.lookBack > 0.15;
+  }
+
+  boxHoles(): number {
+    return this.holes;
+  }
+
+  farewellProgress(): number {
+    return Math.min(1, this.farewellTime / 9.5);
+  }
+
+  walkToward(x: number, z: number): void {
+    this.walker.setClickTarget(new THREE.Vector3(x, sandHeight(x, z), z));
+  }
+
+  private placePlayerNear(x: number, z: number): void {
+    this.walker.position.set(x, sandHeight(x, z), z);
+    this.walker.clickTarget = null;
   }
 
   setInteractEnabled(id: string, enabled: boolean): void {
     const item = this.interactables.find((entry) => entry.id === id);
     if (item) item.enabled = enabled;
     const beacon = this.beacons.get(id);
-    if (beacon) beacon.visible = enabled;
+    if (beacon) beacon.visible = false;
   }
 
   nearest(): Interactable | null {
@@ -302,12 +495,36 @@ export class SaharaScene {
 
   showBox(): void {
     this.box.visible = true;
-    this.box.position.set(this.prince.position.x - 0.7, sandHeight(this.prince.position.x - 0.7, this.prince.position.z + 0.35), this.prince.position.z + 0.35);
+    const midX = (this.walker.position.x + this.prince.position.x) * 0.5;
+    const midZ = (this.walker.position.z + this.prince.position.z) * 0.5;
+    const x = midX - Math.sin(this.follow.yaw) * 1.45 + Math.cos(this.follow.yaw) * 0.55;
+    const z = midZ - Math.cos(this.follow.yaw) * 1.45 - Math.sin(this.follow.yaw) * 0.55;
+    this.box.position.set(x, sandHeight(x, z), z);
+    this.faceBoxToCamera();
     this.boxMarker.position.set(this.box.position.x, this.box.position.y + 0.05, this.box.position.z);
-    this.boxMarker.visible = this.holes < 3;
-    this.setInteractEnabled('box', true);
+    this.boxMarker.visible = false;
+    this.setInteractEnabled('box', false);
     const boxItem = this.interactables.find((item) => item.id === 'box');
     if (boxItem) boxItem.position.set(this.box.position.x, 0, this.box.position.z);
+  }
+
+  beginFarewell(): void {
+    this.journeyMode = 'farewell';
+    this.farewellTime = 0;
+    this.dusk = Math.max(this.dusk, 0.55);
+    this.showBox();
+    this.starMarker.visible = true;
+    this.starBeam.visible = false;
+    this.starMarker.position.set(HOLLOW.x + 1.4, sandHeight(HOLLOW.x, HOLLOW.z) + 7.4, HOLLOW.z - 6.2);
+    this.starBeam.position.set(HOLLOW.x + 1.4, sandHeight(HOLLOW.x, HOLLOW.z) + 4.1, HOLLOW.z - 6.2);
+    if (this.farewellMotes) {
+      this.farewellMotes.visible = true;
+      this.farewellMotes.position.set(HOLLOW.x, sandHeight(HOLLOW.x, HOLLOW.z), HOLLOW.z);
+    }
+    this.setPrinceMood('wave', 8);
+    this.lightTrail.visible = false;
+    this.distantGlow.visible = false;
+    this.distantLight.visible = false;
   }
 
   bringPrinceNear(): void {
@@ -338,11 +555,23 @@ export class SaharaScene {
       sampleY: (x, z) => sandHeight(x, z),
       collide: (x, z) => {
         const len = Math.hypot(x, z);
-        if (len > 16) return { x: (x / len) * 16, z: (z / len) * 16 };
+        if (len > WALK_LIMIT) return { x: (x / len) * WALK_LIMIT, z: (z / len) * WALK_LIMIT };
         return { x, z };
       },
-      walkSpeed: 3.15,
+      walkSpeed: SAHARA_WALK_SPEED,
     });
+    this.crashTime += dt;
+    this.updateCompanion(dt, time);
+    this.sky.group.position.set(this.walker.position.x, 0, this.walker.position.z);
+    if (this.keyLight) {
+      this.keyLight.position.set(
+        this.walker.position.x + SUN_DIR.x * 16,
+        10,
+        this.walker.position.z + SUN_DIR.z * 16,
+      );
+      this.keyLight.target.position.copy(this.walker.position);
+      this.keyLight.target.updateMatrixWorld();
+    }
     if (this.walker.position.distanceTo(this.lastPrint) > 0.42 && this.walker.speed > 0.4) {
       this.spawnFootprint(this.walker.position);
       this.lastPrint.copy(this.walker.position);
@@ -358,15 +587,17 @@ export class SaharaScene {
     }
     const princeItem = this.interactables.find((item) => item.id === 'prince');
     if (princeItem) princeItem.position.set(this.prince.position.x, 0, this.prince.position.z);
-    const princeBeacon = this.beacons.get('prince');
-    if (princeBeacon) {
-      princeBeacon.position.set(this.prince.position.x, this.prince.position.y + 1.35, this.prince.position.z);
-      princeBeacon.userData.baseY = this.prince.position.y + 1.35;
+    this.updateLightTrail(time);
+    if (this.journeyMode === 'box' && this.nearBox() && this.holes < 3) {
+      this.boxNearTime += dt;
+      if (this.boxNearTime > 1.15) {
+        this.punchHole();
+        this.boxNearTime = 0;
+      }
+    } else if (this.journeyMode === 'box') {
+      this.boxNearTime = Math.max(0, this.boxNearTime - dt * 0.4);
     }
-    for (const beacon of this.beacons.values()) {
-      if (!beacon.visible) continue;
-      beacon.position.y = (beacon.userData.baseY as number) + Math.sin(time * 2.4) * 0.06;
-    }
+    if (this.journeyMode === 'farewell') this.farewellTime += dt;
     void before;
   }
 
@@ -378,7 +609,7 @@ export class SaharaScene {
     this.lantern.visible = true;
     this.prince.visible = true;
     this.smoke.visible = true;
-    this.wrenchGlow.visible = shot !== 'starfly';
+    this.wrenchGlow.visible = false;
     if (shot === 'box') this.showBox();
     if (shot === 'starfly') {
       this.showStarBeam();
@@ -422,9 +653,14 @@ export class SaharaScene {
       const material = this.card.material as THREE.MeshBasicMaterial;
       material.map = texture;
       material.needsUpdate = true;
-      this.card.visible = true;
+      this.card.visible = false;
     };
     image.src = dataUrl;
+    this.card.position.set(
+      this.prince.position.x + 1.15,
+      sandHeight(this.prince.position.x, this.prince.position.z) + 1.2,
+      this.prince.position.z + 0.55,
+    );
   }
 
   resetBox(): void {
@@ -436,15 +672,36 @@ export class SaharaScene {
 
   punchHole(): number {
     if (this.holes >= 3) return this.holes;
-    const hole = new THREE.Mesh(
-      new THREE.CircleGeometry(0.03, 16),
-      new THREE.MeshBasicMaterial({ color: '#fff1c2', toneMapped: false }),
+    const x = -0.09 + this.holes * 0.09;
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.042, 0.008, 6, 16),
+      new THREE.MeshStandardMaterial({ color: '#6e4528', roughness: 0.8 }),
     );
-    hole.position.set(-0.09 + this.holes * 0.09, 0.15, 0.138);
+    rim.position.set(x, 0.15, 0.134);
+    rim.name = `hole-rim-${this.holes}`;
+    const hole = new THREE.Mesh(
+      new THREE.CircleGeometry(0.046, 18),
+      new THREE.MeshBasicMaterial({ color: '#fff6d2', toneMapped: false }),
+    );
+    hole.position.set(x, 0.15, 0.14);
     hole.name = `hole-${this.holes}`;
-    this.box.add(hole);
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: softSpriteTexture(),
+        color: '#ffe7a8',
+        transparent: true,
+        opacity: 0.7,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    );
+    halo.position.set(x, 0.15, 0.16);
+    halo.scale.set(0.16, 0.16, 1);
+    halo.name = `hole-halo-${this.holes}`;
+    this.box.add(rim, hole, halo);
     this.holes += 1;
-    this.boxMarker.visible = this.shot === 'box' && this.holes < 3;
+    this.boxMarker.visible = false;
     return this.holes;
   }
 
@@ -474,12 +731,12 @@ export class SaharaScene {
       this.camera.lookAt(this.look);
     }
 
-    if (this.shot === 'crash' || this.shot === 'starfly') {
-      this.dusk = Math.min(1, this.dusk + dt * (this.shot === 'starfly' ? 0.35 : 0.18));
-    } else if (this.shot === 'meet' || this.shot === 'box') {
-      this.dusk = Math.min(0.48, Math.max(0.22, this.dusk));
+    if (this.journeyMode === 'farewell') {
+      this.dusk = Math.min(1, this.dusk + dt * 0.22);
+    } else if (this.journeyMode === 'crash' || this.journeyMode === 'follow') {
+      this.dusk = Math.min(0.42, this.dusk + dt * 0.035);
     } else {
-      this.dusk = Math.max(0.1, this.dusk - dt * 0.2);
+      this.dusk = Math.min(0.58, Math.max(0.28, this.dusk + dt * 0.02));
     }
 
     this.sky.setNight(0.22 + this.dusk * 0.7);
@@ -490,7 +747,7 @@ export class SaharaScene {
       (this.scene.fog as THREE.FogExp2).color.copy(
         new THREE.Color('#d4846a').lerp(new THREE.Color('#2a1a3c'), this.dusk),
       );
-      (this.scene.fog as THREE.FogExp2).density = 0.014 + this.dusk * 0.008;
+      (this.scene.fog as THREE.FogExp2).density = 0.009 + this.dusk * 0.006;
     }
 
     if (this.xray > 0 && this.xray < 1) this.xray = Math.min(1, this.xray + dt * 0.7);
@@ -507,9 +764,16 @@ export class SaharaScene {
     this.elephant.visible = this.xray > 0.12;
     this.elephant.scale.setScalar(0.75 + this.xray * 0.28);
 
-    this.box.rotation.y = this.boxSpin;
+    if (this.box.visible) this.faceBoxToCamera();
     const glow = this.box.getObjectByName('boxGlow') as THREE.PointLight | undefined;
     if (glow) glow.intensity = this.holes >= 3 ? 0.85 + Math.sin(time * 2.4) * 0.28 : 0.18;
+    for (let i = 0; i < this.holes; i += 1) {
+      const breath = 1 + Math.sin(time * 2.2 + i * 0.7) * 0.12;
+      const hole = this.box.getObjectByName(`hole-${i}`);
+      const halo = this.box.getObjectByName(`hole-halo-${i}`);
+      if (hole) hole.scale.setScalar(breath);
+      if (halo) halo.scale.setScalar(0.16 * breath);
+    }
     if (this.boxMarker.visible) {
       const pulse = 1 + Math.sin(time * 3.2) * 0.08;
       this.boxMarker.scale.setScalar(pulse);
@@ -535,7 +799,9 @@ export class SaharaScene {
       if (flame) flame.scale.setScalar(1 + Math.sin(time * 7.2) * 0.08);
     }
 
+    this.dust.position.set(this.walker.position.x, 0, this.walker.position.z);
     this.updateDust(time);
+    this.updateFarewellMotes(time);
 
     const now = time;
     if (now > this.moodUntil && this.mood !== 'idle' && this.mood !== 'point') {
@@ -545,28 +811,27 @@ export class SaharaScene {
     if (this.prince.visible) {
       const baseY = sandHeight(this.prince.position.x, this.prince.position.z);
       let y = baseY + bob;
-      let rotY = -0.55;
       let rotX = 0;
       let rotZ = 0;
       if (this.mood === 'inspect') {
         rotX = -0.18;
-        rotY = -0.35 + Math.sin(time * 2) * 0.08;
       } else if (this.mood === 'reject') {
         rotZ = Math.sin(time * 10) * 0.18;
-        this.prince.position.x = 1.15 + Math.sin(time * 8) * 0.04;
       } else if (this.mood === 'joy') {
         y = baseY + 0.08 + Math.abs(Math.sin(time * 8)) * 0.12;
-        rotY = -0.55 + Math.sin(time * 6) * 0.25;
       } else if (this.mood === 'point' || this.mood === 'wave') {
-        rotY = -1.1;
         rotX = -0.25;
       }
       this.prince.position.y = y;
-      this.prince.rotation.set(rotX, this.exploring ? this.prince.rotation.y : rotY, rotZ);
+      if (this.princeSpeed < 0.2) {
+        this.prince.rotation.set(rotX, this.prince.rotation.y, rotZ);
+      }
+      animateWalker(this.prince, this.princeSpeed, time, 0);
       const scarf = this.prince.getObjectByName('scarfTail');
       const scarfB = this.prince.getObjectByName('scarfTailB');
-      if (scarf) scarf.rotation.x = 0.2 + Math.sin(time * (this.mood === 'joy' ? 9 : 4.4)) * 0.42;
-      if (scarfB) scarfB.rotation.x = Math.sin(time * (this.mood === 'joy' ? 10 : 5.2) + 0.6) * 0.34;
+      const scarfSpeed = 4.4 + this.princeSpeed * 1.8;
+      if (scarf) scarf.rotation.x = 0.2 + Math.sin(time * (this.mood === 'joy' ? 9 : scarfSpeed)) * (0.42 + this.princeSpeed * 0.06);
+      if (scarfB) scarfB.rotation.x = Math.sin(time * (this.mood === 'joy' ? 10 : scarfSpeed + 0.8) + 0.6) * (0.34 + this.princeSpeed * 0.05);
     }
 
     const positions = this.smoke.geometry.attributes.position as THREE.BufferAttribute;
@@ -596,9 +861,9 @@ export class SaharaScene {
   };
 
   private buildWorld(): void {
-    this.scene.fog = new THREE.FogExp2('#c46a62', 0.016);
+    this.scene.fog = new THREE.FogExp2('#c46a62', 0.011);
 
-    const sandGeo = new THREE.PlaneGeometry(120, 120, 150, 150);
+    const sandGeo = new THREE.PlaneGeometry(280, 280, 168, 168);
     const pos = sandGeo.attributes.position;
     const colors: number[] = [];
     const crest = new THREE.Color('#ffd089');
@@ -657,7 +922,7 @@ export class SaharaScene {
       new THREE.MeshStandardMaterial({ color: '#8a4a58', roughness: 1, metalness: 0 }),
     );
     far.rotation.x = -Math.PI / 2;
-    far.position.set(0, -0.4, -38);
+    far.position.set(0, -0.4, -132);
     this.scene.add(far);
 
     const rockMat = paint('#8d5a62', { roughness: 0.95 });
@@ -689,6 +954,8 @@ export class SaharaScene {
     key.shadow.camera.bottom = -12;
     key.shadow.bias = -0.0008;
     this.scene.add(key);
+    this.scene.add(key.target);
+    this.keyLight = key;
     const rim = new THREE.DirectionalLight('#b9a6ff', 0.78);
     rim.position.set(6, 3.2, 5);
     this.scene.add(rim);
@@ -744,7 +1011,7 @@ export class SaharaScene {
       const beacon = makeBeacon();
       beacon.position.copy(pos);
       beacon.userData.baseY = pos.y;
-      beacon.visible = id !== 'box' && id !== 'star';
+      beacon.visible = false;
       this.scene.add(beacon);
       this.beacons.set(id, beacon);
     }
@@ -828,9 +1095,9 @@ export class SaharaScene {
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
     for (let i = 0; i < count; i += 1) {
-      positions[i * 3] = (Math.random() - 0.5) * 16;
+      positions[i * 3] = (Math.random() - 0.5) * 22;
       positions[i * 3 + 1] = 0.4 + Math.random() * 3.4;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 14;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 22;
       phases[i] = Math.random() * Math.PI * 2;
     }
     const geometry = new THREE.BufferGeometry();
@@ -1096,5 +1363,231 @@ export class SaharaScene {
         depthWrite: false,
       }),
     );
+  }
+
+  private buildLightTrail(): void {
+    const points = LIGHT_PATH.map(([x, z]) => new THREE.Vector3(x, sandHeight(x, z) + 0.52, z));
+    const curve = new THREE.CatmullRomCurve3(points);
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 180, 0.028, 7, false),
+      new THREE.MeshBasicMaterial({
+        color: '#ffd089',
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    );
+    tube.name = 'lightRibbon';
+    this.lightTrail.add(tube);
+
+    const glow = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 120, 0.09, 6, false),
+      new THREE.MeshBasicMaterial({
+        color: '#ffe2a0',
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    );
+    this.lightTrail.add(glow);
+
+    const count = 96;
+    const positions = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const t = i / (count - 1);
+      const p = curve.getPoint(t);
+      positions[i * 3] = p.x;
+      positions[i * 3 + 1] = p.y + 0.18;
+      positions[i * 3 + 2] = p.z;
+      phases[i] = Math.random() * Math.PI * 2;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('phase', new THREE.BufferAttribute(phases, 1));
+    this.lightMotes = new THREE.Points(
+      geometry,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: { time: { value: 0 } },
+        vertexShader: `
+          attribute float phase;
+          uniform float time;
+          varying float vAlpha;
+          void main() {
+            vec3 p = position;
+            p.x += sin(time * 0.7 + phase) * 0.22;
+            p.y += 0.12 + sin(time * 1.1 + phase * 1.4) * 0.28;
+            p.z += cos(time * 0.55 + phase) * 0.18;
+            vAlpha = 0.35 + 0.55 * (0.5 + 0.5 * sin(time * 2.2 + phase));
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_PointSize = 7.5 * (18.0 / max(1.0, -mv.z));
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          varying float vAlpha;
+          void main() {
+            vec2 uv = gl_PointCoord - 0.5;
+            float d = length(uv);
+            if (d > 0.5) discard;
+            float glow = smoothstep(0.5, 0.0, d);
+            gl_FragColor = vec4(1.0, 0.86, 0.52, glow * vAlpha);
+          }
+        `,
+      }),
+    );
+    this.lightTrail.add(this.lightMotes);
+  }
+
+  private updateLightTrail(time: number): void {
+    if (this.lightMotes) {
+      (this.lightMotes.material as THREE.ShaderMaterial).uniforms.time.value = time;
+    }
+    const meetDist = Math.hypot(this.walker.position.x - MEETING.x, this.walker.position.z - MEETING.z);
+    const showGlow = (this.journeyMode === 'crash' || this.journeyMode === 'follow') && meetDist > 12;
+    this.distantGlow.visible = showGlow;
+    this.distantLight.visible = showGlow;
+    if (showGlow) {
+      const pulse = 2.6 + Math.sin(time * 2.1) * 0.28;
+      this.distantGlow.scale.set(pulse, pulse, 1);
+      (this.distantGlow.material as THREE.SpriteMaterial).opacity = 0.58 + Math.sin(time * 2.1) * 0.12;
+      this.distantLight.intensity = 1.6 + Math.sin(time * 2.4) * 0.35;
+    }
+    const ribbon = this.lightTrail.getObjectByName('lightRibbon') as THREE.Mesh | undefined;
+    if (ribbon) {
+      (ribbon.material as THREE.MeshBasicMaterial).opacity = 0.58 + Math.sin(time * 1.8) * 0.16;
+    }
+  }
+
+  private makeFarewellMotes(): THREE.Points {
+    const count = 70;
+    const positions = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) {
+      positions[i * 3] = (Math.random() - 0.5) * 6;
+      positions[i * 3 + 1] = Math.random() * 1.4;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 6;
+      phases[i] = Math.random() * Math.PI * 2;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('phase', new THREE.BufferAttribute(phases, 1));
+    return new THREE.Points(
+      geometry,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: { time: { value: 0 } },
+        vertexShader: `
+          attribute float phase;
+          uniform float time;
+          varying float vAlpha;
+          void main() {
+            vec3 p = position;
+            p.y += mod(time * 0.55 + phase, 6.5);
+            p.x += sin(time * 0.6 + phase) * 0.35;
+            vAlpha = 0.25 + 0.7 * (0.5 + 0.5 * sin(time * 2.0 + phase));
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_PointSize = 8.0 * (16.0 / max(1.0, -mv.z));
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: `
+          varying float vAlpha;
+          void main() {
+            vec2 uv = gl_PointCoord - 0.5;
+            float d = length(uv);
+            if (d > 0.5) discard;
+            float glow = smoothstep(0.5, 0.0, d);
+            gl_FragColor = vec4(1.0, 0.9, 0.62, glow * vAlpha);
+          }
+        `,
+      }),
+    );
+  }
+
+  private updateFarewellMotes(time: number): void {
+    if (!this.farewellMotes?.visible) return;
+    (this.farewellMotes.material as THREE.ShaderMaterial).uniforms.time.value = time;
+  }
+
+  private updateCompanion(dt: number, time: number): void {
+    const player = this.walker.position;
+    const dist = this.distanceToPrince();
+    this.lookBack = Math.max(0, this.lookBack - dt);
+
+    if (this.journeyMode === 'crash' || this.journeyMode === 'follow' || this.journeyMode === 'meet') {
+      this.princeSpeed = THREE.MathUtils.lerp(this.princeSpeed, 0, 1 - Math.pow(0.002, dt));
+      if (dist < 22) this.faceToward(player.x, player.z, dt);
+      else this.prince.rotation.y = 2.4;
+      return;
+    }
+
+    if (this.journeyMode === 'draw' || this.journeyMode === 'box' || this.journeyMode === 'farewell') {
+      this.princeSpeed = THREE.MathUtils.lerp(this.princeSpeed, 0, 1 - Math.pow(0.002, dt));
+      this.faceToward(player.x, player.z, dt);
+      const hx = HOLLOW.x - 0.55;
+      const hz = HOLLOW.z + 0.15;
+      this.prince.position.x = THREE.MathUtils.lerp(this.prince.position.x, hx, 1 - Math.pow(0.02, dt));
+      this.prince.position.z = THREE.MathUtils.lerp(this.prince.position.z, hz, 1 - Math.pow(0.02, dt));
+      return;
+    }
+
+    if (this.journeyMode !== 'together') return;
+
+    const dest = TOGETHER_PATH[Math.min(this.togetherIndex, TOGETHER_PATH.length - 1)];
+    const destDist = Math.hypot(this.prince.position.x - dest[0], this.prince.position.z - dest[1]);
+    if (destDist < 1.15 && this.togetherIndex < TOGETHER_PATH.length - 1) {
+      this.togetherIndex += 1;
+    }
+
+    if (dist > 6.8) {
+      this.lookBack = 0.8;
+      this.princeSpeed = THREE.MathUtils.lerp(this.princeSpeed, 0, 1 - Math.pow(0.001, dt));
+      this.faceToward(player.x, player.z, dt);
+      return;
+    }
+
+    const runAhead = dist < 2.8 ? 1.22 : 1;
+    const speed = (dist > 4.6 ? 1.55 : 2.05) * runAhead;
+    this.movePrinceToward(dest[0], dest[1], speed, dt);
+    this.princeSpeed = speed;
+    void time;
+  }
+
+  private movePrinceToward(x: number, z: number, speed: number, dt: number): void {
+    const dx = x - this.prince.position.x;
+    const dz = z - this.prince.position.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05) return;
+    this.princeHeading = Math.atan2(dx, dz);
+    this.prince.rotation.y = this.princeHeading;
+    this.prince.position.x += (dx / len) * speed * dt;
+    this.prince.position.z += (dz / len) * speed * dt;
+  }
+
+  private faceBoxToCamera(): void {
+    this.box.rotation.y = Math.atan2(
+      this.camera.position.x - this.box.position.x,
+      this.camera.position.z - this.box.position.z,
+    );
+  }
+
+  private faceToward(x: number, z: number, dt: number): void {
+    const dx = x - this.prince.position.x;
+    const dz = z - this.prince.position.z;
+    const target = Math.atan2(dx, dz);
+    let delta = target - this.prince.rotation.y;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    this.prince.rotation.y += delta * (1 - Math.pow(0.002, dt));
   }
 }

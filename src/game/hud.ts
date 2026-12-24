@@ -41,6 +41,8 @@ export class Hud {
   private speechBtn: HTMLButtonElement;
   private toastTimer = 0;
   private whisperTimer = 0;
+  private objectiveTimer = 0;
+  private objectiveText = '';
 
   constructor(app: HTMLElement, handlers: HudHandlers) {
     this.root = document.createElement('div');
@@ -156,9 +158,28 @@ export class Hud {
     this.root.classList.toggle('home-mode', view === 'b612');
   }
 
-  setObjective(text: string): void {
+  setObjective(text: string, fade = false): void {
+    if (this.objectiveText === text && (!fade || this.hintEl.classList.contains('fading') || this.hintEl.classList.contains('hidden'))) {
+      return;
+    }
+    this.objectiveText = text;
+    window.clearTimeout(this.objectiveTimer);
+    this.hintEl.classList.remove('fading');
+    if (!text) {
+      this.hintEl.classList.add('hidden');
+      return;
+    }
     this.hintEl.textContent = text;
     this.hintEl.classList.remove('hidden');
+    this.hintEl.style.opacity = '';
+    if (fade) {
+      this.objectiveTimer = window.setTimeout(() => {
+        this.hintEl.classList.add('fading');
+        window.setTimeout(() => {
+          if (this.objectiveText === text) this.hintEl.classList.add('hidden');
+        }, 700);
+      }, 3800);
+    }
   }
 
   setPrompt(label: string | null, onClick?: () => void): void {
