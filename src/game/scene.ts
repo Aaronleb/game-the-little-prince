@@ -175,16 +175,19 @@ export class PlanetScene {
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.scene.children, true);
+    const found: PickHit[] = [];
     for (const hit of hits) {
       let obj: THREE.Object3D | null = hit.object;
       while (obj) {
         if (obj.userData.pickKind) {
-          return { kind: obj.userData.pickKind, id: obj.userData.pickId };
+          found.push({ kind: obj.userData.pickKind, id: obj.userData.pickId });
+          break;
         }
         obj = obj.parent;
       }
     }
-    return null;
+    const preferred = found.find((h) => h.kind === 'baobab' || h.kind === 'volcano' || h.kind === 'sheepbox');
+    return preferred ?? found[0] ?? null;
   }
 
   burstAt(object: THREE.Object3D, color: string): void {

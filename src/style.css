@@ -1,13 +1,14 @@
 :root {
   color-scheme: dark;
-  --ink: #f6ead4;
-  --muted: #d8c4a4;
-  --gold: #f0c36a;
+  --ink: #f7edd8;
+  --muted: #d4c2a4;
+  --gold: #efc36a;
   --rose: #e36b6b;
-  --panel: rgba(28, 18, 32, 0.62);
-  --line: rgba(240, 210, 160, 0.22);
-  --shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
-  font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --panel: rgba(34, 24, 18, 0.52);
+  --parchment: rgba(48, 34, 24, 0.58);
+  --line: rgba(236, 206, 150, 0.28);
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  font-family: "Songti SC", "Noto Serif SC", "STSong", "PingFang SC", serif;
 }
 
 * {
@@ -66,11 +67,49 @@ body,
 .icon-btn,
 .hint,
 .toast,
-.modal-card {
+.modal-card,
+.whisper {
   background: var(--panel);
   border: 1px solid var(--line);
   backdrop-filter: blur(14px);
   box-shadow: var(--shadow);
+}
+
+.storybook-hud .parchment,
+.story-card,
+.story-banner,
+.story-dialogue {
+  background: linear-gradient(160deg, rgba(58, 40, 28, 0.72), rgba(28, 22, 36, 0.58));
+  border-color: rgba(236, 206, 150, 0.34);
+}
+
+.storybook-hud .soft-panel {
+  opacity: 0.92;
+}
+
+.storybook-hud .stat.compact {
+  min-width: 76px;
+  padding: 8px 10px;
+}
+
+.storybook-hud .stat.compact strong {
+  font-size: 17px;
+}
+
+.whisper {
+  position: absolute;
+  left: 50%;
+  bottom: 118px;
+  transform: translateX(-50%);
+  padding: 12px 16px;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: min(78vw, 420px);
+  text-align: center;
+  color: var(--ink);
+  pointer-events: none;
+  z-index: 5;
 }
 
 .brand,
@@ -312,6 +351,22 @@ body,
   border-radius: 16px;
   padding: 10px 14px;
   text-align: center;
+}
+
+.speaker {
+  display: inline-block;
+  margin-bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--gold);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.story-dialogue p {
+  font-size: 15px;
+  line-height: 1.65;
 }
 
 .chapter-banner span {

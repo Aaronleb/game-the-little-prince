@@ -7,6 +7,7 @@ export interface HudHandlers {
   onUpgrade: () => void;
   onTravel: (id: DestinationId) => void;
   onMute: () => void;
+  onToggleSpeech: () => void;
   onOpenTravel: () => void;
   onOpenAlbum: () => void;
   onOpenBoosts: () => void;
@@ -29,53 +30,57 @@ export class Hud {
   private sunsetEl: HTMLElement;
   private roseEl: HTMLElement;
   private toastEl: HTMLElement;
+  private whisperEl: HTMLElement;
   private hintEl: HTMLElement;
   private modalEl: HTMLElement;
   private floatersEl: HTMLElement;
   private muteBtn: HTMLButtonElement;
+  private speechBtn: HTMLButtonElement;
   private toastTimer = 0;
+  private whisperTimer = 0;
 
   constructor(app: HTMLElement, handlers: HudHandlers) {
     this.root = document.createElement('div');
-    this.root.className = 'hud';
+    this.root.className = 'hud storybook-hud';
     this.root.innerHTML = `
       <div class="topbar">
-        <div class="brand">
+        <div class="brand parchment">
           <h1 id="brand-title">B612 · 小王子的星球</h1>
-          <p id="brand-copy">轻轻转动星球，看一场日落</p>
+          <p id="brand-copy">拖动星球看日落，点击玫瑰听她说话</p>
           <div class="row switcher">
             <button id="go-chapter" type="button">故事</button>
             <button id="go-home" type="button">回家 B612</button>
           </div>
         </div>
         <div class="top-actions">
-          <div class="stat">
+          <div class="stat parchment compact">
             <span>星光</span>
             <strong id="starlight">0</strong>
             <span id="rate">每秒 0</span>
           </div>
-          <div class="stat">
+          <div class="stat parchment compact">
             <span>日落</span>
             <strong id="sunsets">0</strong>
             <span>目标 44 次</span>
           </div>
           <button class="icon-btn" id="mute" type="button">声音开</button>
+          <button class="icon-btn" id="speech" type="button">语音朗读关</button>
         </div>
       </div>
       <div class="mid">
         <div class="side">
-          <div class="panel">
+          <div class="panel parchment soft-panel">
             <h2 id="rose-title">玫瑰</h2>
-            <p id="rose-copy">照料玻璃罩里的那一朵。</p>
+            <p id="rose-copy">她有一点点骄傲，也有一点点怕风。</p>
             <div class="row">
               <button id="upgrade" type="button">升级玫瑰</button>
             </div>
           </div>
         </div>
         <div class="side">
-          <div class="panel">
+          <div class="panel parchment soft-panel">
             <h2>星球手记</h2>
-            <p>点玫瑰浇水，拔掉猴面包树，清扫火山。</p>
+            <p>照料玫瑰，拔掉幼苗，清扫火山，看一场日落。</p>
             <div class="row">
               <button id="open-travel" type="button">乘候鸟远行</button>
               <button id="open-album" type="button">明信片图鉴</button>
@@ -89,7 +94,8 @@ export class Hud {
         <button id="snapshot" type="button">拍一张日落明信片</button>
         <button id="boosts" type="button">星光助力</button>
       </div>
-      <div class="hint" id="hint">拖动星球看日落 · 点击玫瑰浇水 · 点幼苗拔除</div>
+      <div class="hint parchment" id="hint">拖动星球看日落 · 点击玫瑰浇水 · 点幼苗拔除</div>
+      <div class="whisper hidden" id="whisper"></div>
       <div class="toast hidden" id="toast"></div>
       <div class="floaters" id="floaters"></div>
       <div class="modal hidden" id="modal"></div>
@@ -101,10 +107,12 @@ export class Hud {
     this.sunsetEl = this.root.querySelector('#sunsets')!;
     this.roseEl = this.root.querySelector('#rose-title')!;
     this.toastEl = this.root.querySelector('#toast')!;
+    this.whisperEl = this.root.querySelector('#whisper')!;
     this.hintEl = this.root.querySelector('#hint')!;
     this.modalEl = this.root.querySelector('#modal')!;
     this.floatersEl = this.root.querySelector('#floaters')!;
     this.muteBtn = this.root.querySelector('#mute')!;
+    this.speechBtn = this.root.querySelector('#speech')!;
 
     this.root.querySelector('#upgrade')!.addEventListener('click', handlers.onUpgrade);
     this.root.querySelector('#open-travel')!.addEventListener('click', handlers.onOpenTravel);
@@ -112,6 +120,7 @@ export class Hud {
     this.root.querySelector('#boosts')!.addEventListener('click', handlers.onOpenBoosts);
     this.root.querySelector('#snapshot')!.addEventListener('click', handlers.onSnapshot);
     this.muteBtn.addEventListener('click', handlers.onMute);
+    this.speechBtn.addEventListener('click', handlers.onToggleSpeech);
     this.root.querySelector('#open-book')!.addEventListener('click', handlers.onOpenBook);
     this.root.querySelector('#replay-chapter')!.addEventListener('click', handlers.onReplayChapter);
     this.root.querySelector('#go-chapter')!.addEventListener('click', handlers.onGoChapter);
@@ -136,12 +145,12 @@ export class Hud {
     const copy = this.root.querySelector('#brand-copy')!;
     const homeBtn = this.root.querySelector('#go-home') as HTMLButtonElement;
     if (view === 'chapter1') {
-      title.textContent = '第 1 章 · 撒哈拉';
-      copy.textContent = '按步骤画画、遇见小王子，再回家';
+      title.textContent = '第 1 章 · 飞行员的记忆';
+      copy.textContent = '听故事，画画，遇见小王子';
       homeBtn.textContent = chapterComplete ? '回家 B612' : '做完故事再回家';
     } else {
       title.textContent = 'B612 · 小王子的星球';
-      copy.textContent = '拖动星球看日落，点击玫瑰浇水';
+      copy.textContent = '拖动星球看日落，点击玫瑰听她说话';
       homeBtn.textContent = '回家 B612';
     }
   }
@@ -149,15 +158,14 @@ export class Hud {
   showHomeGuide(onStart: () => void): void {
     this.openModal(`
       <h2>欢迎回家 · B612</h2>
-      <p>故事讲完了。这里是你要照料的小星球，先做这四件事就够了。</p>
+      <p>沙漠的故事告一段落。这里是你要守望的小星球。</p>
       <ol class="how-list">
-        <li><strong>转动星球。</strong>按住画面拖动，或用手指滑动，就能看见日落。</li>
-        <li><strong>给玫瑰浇水。</strong>点击玻璃罩里的那一朵，会得到星光。</li>
-        <li><strong>升级玫瑰。</strong>左边写着需要多少星光，够了就点「升级玫瑰」。</li>
-        <li><strong>清理星球。</strong>冒出猴面包树幼苗就点掉；火山冒烟就点一下清扫。</li>
+        <li><strong>转动星球。</strong>拖动画面，陪它看一场日落。</li>
+        <li><strong>听玫瑰说话。</strong>点击玻璃罩，给她浇水，听她轻轻开口。</li>
+        <li><strong>照料星球。</strong>拔掉猴面包树幼苗，清扫火山。</li>
+        <li><strong>慢慢陪伴。</strong>星光会自己生长，不必着急。</li>
       </ol>
-      <p>候鸟远行和明信片可以以后再玩。现在先去点一下玫瑰。</p>
-      <div class="row"><button data-home-guide="1" type="button">我知道了，先给玫瑰浇水</button></div>
+      <div class="row"><button data-home-guide="1" type="button">好，我去看看玫瑰</button></div>
     `);
     const button = this.modalEl.querySelector('[data-home-guide]');
     button?.addEventListener('click', onStart);
@@ -171,11 +179,12 @@ export class Hud {
     this.roseEl.textContent = `Lv.${stage.level} ${stage.name}`;
     const roseCopy = this.root.querySelector('#rose-copy')!;
     if (state.save.roseLevel >= 5) {
-      roseCopy.textContent = '她已经是宇宙里独一无二的那一朵。点击玻璃罩可以浇水。';
+      roseCopy.textContent = '她已经是宇宙里独一无二的那一朵。';
     } else {
-      roseCopy.textContent = `升级需要 ${upgradeCost(state.save.roseLevel)} 星光。点击玫瑰可浇水，获得额外星光。`;
+      roseCopy.textContent = `继续照料她，升级需要 ${upgradeCost(state.save.roseLevel)} 星光。`;
     }
     this.muteBtn.textContent = state.save.muted ? '声音关' : '声音开';
+    this.speechBtn.textContent = state.save.speechEnabled ? '语音朗读开' : '语音朗读关';
     this.hintEl.classList.toggle('hidden', state.save.onboardingDone);
 
     const travelBtn = this.root.querySelector('#open-travel') as HTMLButtonElement;
@@ -191,7 +200,14 @@ export class Hud {
     this.toastEl.textContent = message;
     this.toastEl.classList.remove('hidden');
     window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => this.toastEl.classList.add('hidden'), 2600);
+    this.toastTimer = window.setTimeout(() => this.toastEl.classList.add('hidden'), 2800);
+  }
+
+  whisper(message: string, lasting = 3200): void {
+    this.whisperEl.textContent = message;
+    this.whisperEl.classList.remove('hidden');
+    window.clearTimeout(this.whisperTimer);
+    this.whisperTimer = window.setTimeout(() => this.whisperEl.classList.add('hidden'), lasting);
   }
 
   floatStarlight(amount: number, x: number, y: number): void {
@@ -313,7 +329,7 @@ export class Hud {
   }
 
   private openModal(html: string): void {
-    this.modalEl.innerHTML = `<div class="modal-card">${html}</div>`;
+    this.modalEl.innerHTML = `<div class="modal-card story-card">${html}</div>`;
     this.modalEl.classList.remove('hidden');
   }
 }

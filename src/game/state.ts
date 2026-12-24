@@ -71,6 +71,7 @@ export function createNewSave(now = Date.now()): GameSave {
     sheepBoxOnPlanet: false,
     chapter1IntroSeen: false,
     homeGuideDone: false,
+    speechEnabled: false,
   };
 }
 
@@ -362,6 +363,7 @@ export class GameState {
         sheepBoxOnPlanet: Boolean(parsed.sheepBoxOnPlanet || parsed.chapter1Complete),
         chapter1IntroSeen: Boolean(parsed.chapter1IntroSeen),
         homeGuideDone: Boolean(parsed.homeGuideDone),
+        speechEnabled: Boolean(parsed.speechEnabled),
       };
     } catch {
       return createNewSave(now);

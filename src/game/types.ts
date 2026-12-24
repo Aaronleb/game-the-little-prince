@@ -70,6 +70,7 @@ export interface GameSave {
   sheepBoxOnPlanet: boolean;
   chapter1IntroSeen: boolean;
   homeGuideDone: boolean;
+  speechEnabled: boolean;
 }
 
 export interface DestinationDef {

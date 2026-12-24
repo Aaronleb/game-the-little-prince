@@ -294,6 +294,7 @@ export function createRose(level: number, _gradient?: THREE.Texture): THREE.Grou
   );
   dome.position.y = 0.26;
   dome.name = 'dome';
+  dome.raycast = () => undefined;
   const rim = mesh(new THREE.TorusGeometry(0.22, 0.014, 8, 20), paint('#d7c39a'), 0, 0.035, 0);
   rim.rotation.x = Math.PI / 2;
   group.add(dome, rim);

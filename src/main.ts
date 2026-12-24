@@ -7,6 +7,7 @@ import { SaharaScene } from './game/sahara';
 import { PlanetScene } from './game/scene';
 import { Sketchbook } from './game/sketchbook';
 import { GameState } from './game/state';
+import { pickLine, ROSE_LINES, WHISPERS } from './game/story';
 import type { DestinationId } from './game/types';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -19,6 +20,7 @@ app.appendChild(stage);
 const state = new GameState();
 const audio = new GameAudio();
 audio.setMuted(state.save.muted);
+audio.setSpeechEnabled(state.save.speechEnabled);
 const scene = new PlanetScene(stage);
 const sahara = new SaharaScene(stage);
 const sketch = new Sketchbook(app);
@@ -28,15 +30,20 @@ let pendingPostcard: HTMLCanvasElement | null = null;
 let saveTimer = 0;
 let pointerDown: { x: number; y: number } | null = null;
 let offlineShown = false;
+let roseLineIndex = 0;
 
 const hud = new Hud(app, {
   onUpgrade: () => {
     audio.unlock();
     const result = state.upgradeRose();
-    hud.toast(result.message);
     if (result.ok) {
       audio.upgrade();
+      const line = pickLine(ROSE_LINES.upgrade, roseLineIndex++);
+      hud.whisper(line);
+      audio.speak(line, 'rose');
       persist();
+    } else {
+      hud.toast(result.message);
     }
   },
   onTravel: (id: DestinationId) => {
@@ -51,6 +58,19 @@ const hud = new Hud(app, {
   onMute: () => {
     state.save.muted = !state.save.muted;
     audio.setMuted(state.save.muted);
+    if (!state.save.muted) {
+      audio.setAmbient(view === 'chapter1' ? 'desert' : 'stars');
+    }
+    persist();
+  },
+  onToggleSpeech: () => {
+    state.save.speechEnabled = !state.save.speechEnabled;
+    audio.setSpeechEnabled(state.save.speechEnabled);
+    hud.toast(state.save.speechEnabled ? '语音朗读已打开。故事会轻轻读给你听。' : '语音朗读已关闭。');
+    if (state.save.speechEnabled) {
+      audio.unlock();
+      audio.speak('语音朗读已打开。故事会轻轻读给你听。', 'narrator');
+    }
     persist();
   },
   onOpenTravel: () => hud.showTravel(state),
@@ -94,7 +114,7 @@ const hud = new Hud(app, {
   onGoChapter: () => showChapter(false),
   onGoHome: () => {
     if (!state.save.chapter1Complete) {
-      hud.toast('先把第 1 章做完：画画、遇见小王子、点亮木盒，然后才能回家。');
+      hud.toast('故事还没讲完。先画画、遇见小王子、点亮木盒，再回家。');
       return;
     }
     showHome();
@@ -107,6 +127,9 @@ scene.onSunset = () => {
   if (view !== 'b612') return;
   const result = state.noteSunset();
   audio.chime();
+  const line = pickLine(WHISPERS.sunset, state.save.sunsets);
+  hud.whisper(line, 3800);
+  audio.speak(line, 'narrator');
   hud.toast(`你看见了一次日落 · 第 ${state.save.sunsets} 次`);
   if (result.milestone) hud.showMilestone();
   persist();
@@ -137,6 +160,7 @@ function showChapter(replay: boolean): void {
   sahara.setActive(true);
   hud.setView('chapter1', state.save.chapter1Complete);
   hud.closeModal();
+  audio.setAmbient('desert');
   chapter.start(replay);
 }
 
@@ -146,6 +170,7 @@ function showHome(): void {
   sahara.setActive(false);
   scene.setActive(true);
   hud.setView('b612', state.save.chapter1Complete);
+  audio.setAmbient('stars');
   if (state.offline && !offlineShown) {
     hud.showOffline(state);
     offlineShown = true;
@@ -154,7 +179,9 @@ function showHome(): void {
       state.save.homeGuideDone = true;
       state.save.onboardingDone = true;
       hud.closeModal();
-      hud.toast('点玻璃罩里的玫瑰，就可以浇水。');
+      const line = '点玻璃罩里的玫瑰，她会轻轻对你说话。';
+      hud.whisper(line);
+      audio.speak(line, 'narrator');
       persist();
     });
   }
@@ -169,41 +196,60 @@ function handlePick(x: number, y: number): void {
   if (!hit) return;
   if (hit.kind === 'rose') {
     const result = state.waterRose();
-    hud.toast(result.message);
     if (result.ok) {
       scene.pulseRose();
       audio.chime();
       hud.floatStarlight(result.starlightDelta ?? 0, x, y);
+      const pool = Math.random() < 0.35 ? ROSE_LINES.breeze : Math.random() < 0.5 ? ROSE_LINES.water : ROSE_LINES.thorns;
+      const line = pickLine(pool, roseLineIndex++);
+      hud.whisper(line, 3600);
+      audio.speak(line, 'rose');
       persist();
+    } else {
+      const line = pickLine(ROSE_LINES.proud, roseLineIndex++);
+      hud.whisper(line);
+      audio.speak(line, 'rose');
     }
     return;
   }
   if (hit.kind === 'baobab') {
     const result = state.uprootBaobab(hit.id);
-    hud.toast(result.message);
     if (result.ok) {
       scene.popBaobab(hit.id);
       audio.pop();
       hud.floatStarlight(result.starlightDelta ?? 0, x, y);
+      const line = pickLine(WHISPERS.baobab, Date.now());
+      hud.whisper(line);
+      audio.speak(line, 'narrator');
       persist();
+    } else {
+      hud.toast(result.message);
     }
     return;
   }
   if (hit.kind === 'volcano') {
     const result = state.cleanVolcano(hit.id);
-    hud.toast(result.message);
     if (result.ok) {
       scene.burstVolcano(hit.id);
       audio.whoosh();
+      const line = pickLine(WHISPERS.volcano, Date.now());
+      hud.whisper(line);
+      audio.speak(line, 'narrator');
       persist();
+    } else {
+      hud.toast(result.message);
     }
     return;
   }
   if (hit.kind === 'prince') {
-    hud.toast(state.traveling ? '小王子正跟着候鸟远行。' : '小王子正在星球上慢慢散步。');
+    const line = state.traveling ? '小王子正跟着候鸟远行。' : pickLine(WHISPERS.princeWalk, Date.now());
+    hud.whisper(line);
+    audio.speak(line, 'narrator');
   }
   if (hit.kind === 'sheepbox') {
-    hud.toast('盒子里的小羊还在轻轻呼吸，星光一闪一闪。');
+    const line = pickLine(WHISPERS.sheepBox, Date.now());
+    hud.whisper(line);
+    audio.speak(line, 'narrator');
   }
 }
 
@@ -223,13 +269,18 @@ function loop(now: number): void {
   const dt = scene.getDelta();
   if (view === 'b612') {
     const tick = state.tick();
-    if (tick.events.includes('baobab')) hud.toast('猴面包树幼苗探出了头，记得及时拔掉。');
+    if (tick.events.includes('baobab')) {
+      const line = '猴面包树幼苗探出了头。很小的坏种子，也要趁早拔掉。';
+      hud.whisper(line);
+      audio.speak(line, 'narrator');
+    }
     for (const event of tick.events) {
       if (event !== 'baobab') hud.toast(event);
     }
     scene.sync(state, dt, now / 1000);
     scene.render();
   } else {
+    chapter.update(dt);
     sahara.update(dt, now / 1000);
     sahara.render();
   }
@@ -247,8 +298,8 @@ requestAnimationFrame(loop);
 
 declare global {
   interface Window {
-    __b612?: { state: GameState; scene: PlanetScene; sahara: SaharaScene };
+    __b612?: { state: GameState; scene: PlanetScene; sahara: SaharaScene; chapter: Chapter1; audio: GameAudio };
   }
 }
 
-window.__b612 = { state, scene, sahara };
+window.__b612 = { state, scene, sahara, chapter, audio };

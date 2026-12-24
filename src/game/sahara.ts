@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { createPrince, createSheepBox, paint, softSpriteTexture } from './entities';
 import { createToonGradient } from './planet';
 
-export type SaharaShot = 'drawing' | 'hat' | 'xray' | 'meet' | 'box';
+export type SaharaShot = 'drawing' | 'hat' | 'xray' | 'crash' | 'meet' | 'box' | 'starfly';
+export type PrinceMood = 'idle' | 'inspect' | 'reject' | 'joy' | 'point' | 'wave';
 
 interface CamShot {
   position: THREE.Vector3;
@@ -13,8 +14,10 @@ const SHOTS: Record<SaharaShot, CamShot> = {
   drawing: { position: new THREE.Vector3(0.2, 1.7, 4.8), look: new THREE.Vector3(0, 0.85, -0.4) },
   hat: { position: new THREE.Vector3(0.35, 0.95, 3.5), look: new THREE.Vector3(0, 0.78, 0) },
   xray: { position: new THREE.Vector3(0.2, 0.9, 2.9), look: new THREE.Vector3(0, 0.78, 0) },
+  crash: { position: new THREE.Vector3(-0.4, 1.5, 4.4), look: new THREE.Vector3(-0.7, 0.55, -0.2) },
   meet: { position: new THREE.Vector3(1.55, 1.45, 4.1), look: new THREE.Vector3(0.05, 0.75, -0.2) },
   box: { position: new THREE.Vector3(0.1, 1.35, 3.15), look: new THREE.Vector3(0.12, 0.55, 0.1) },
+  starfly: { position: new THREE.Vector3(0.2, 8.5, 3.2), look: new THREE.Vector3(0.4, 6.2, -4) },
 };
 
 function sandHeight(x: number, z: number): number {
@@ -61,6 +64,22 @@ export class SaharaScene {
   private lastX = 0;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
+  private mood: PrinceMood = 'idle';
+  private moodUntil = 0;
+  private dusk = 0;
+  private starMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 12, 10),
+    new THREE.MeshBasicMaterial({ color: '#ffe9a8' }),
+  );
+  private wrenchGlow = new THREE.Mesh(
+    new THREE.TorusGeometry(0.22, 0.02, 8, 24),
+    new THREE.MeshBasicMaterial({ color: '#ffe29a', transparent: true, opacity: 0.85 }),
+  );
+  private skyUniforms: {
+    top: { value: THREE.Color };
+    mid: { value: THREE.Color };
+    bot: { value: THREE.Color };
+  } | null = null;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -114,6 +133,13 @@ export class SaharaScene {
     this.smoke = this.makeSmoke();
     this.scene.add(this.smoke);
 
+    this.starMarker.position.set(1.8, 5.4, -6.2);
+    this.starMarker.visible = false;
+    this.scene.add(this.starMarker);
+    this.wrenchGlow.rotation.y = Math.PI / 2;
+    this.wrenchGlow.visible = false;
+    this.scene.add(this.wrenchGlow);
+
     this.canvas.addEventListener('pointerdown', (event) => {
       this.dragging = true;
       this.lastX = event.clientX;
@@ -139,15 +165,43 @@ export class SaharaScene {
     this.shot = shot;
     this.easel.visible = shot === 'drawing';
     this.hat.visible = shot === 'hat' || shot === 'xray';
-    this.plane.visible = shot === 'meet';
-    this.prince.visible = shot === 'meet' || shot === 'box';
+    this.plane.visible = shot === 'crash' || shot === 'meet' || shot === 'box' || shot === 'starfly';
+    this.prince.visible = shot === 'meet' || shot === 'box' || shot === 'starfly';
     if (shot === 'box') this.prince.position.set(0.85, sandHeight(0.85, 0.05), 0.05);
+    else if (shot === 'starfly') this.prince.position.set(0.55, sandHeight(0.55, 0.2), 0.2);
     else this.prince.position.set(1.05, sandHeight(1.05, 0.28), 0.28);
     this.box.visible = shot === 'box';
     this.boxMarker.visible = shot === 'box' && this.holes < 3;
-    this.smoke.visible = shot === 'meet';
-    if (shot !== 'meet') this.card.visible = false;
+    this.smoke.visible = shot === 'crash' || shot === 'meet';
+    this.starMarker.visible = shot === 'starfly';
+    this.wrenchGlow.visible = shot === 'crash';
+    if (shot === 'crash') {
+      this.wrenchGlow.position.set(-0.35, sandHeight(-1.15, -0.35) + 0.55, -0.1);
+      this.dusk = Math.max(this.dusk, 0.2);
+    }
+    if (shot === 'starfly') this.dusk = 1;
+    if (shot !== 'meet' && shot !== 'box') this.card.visible = false;
     if (shot !== 'xray') this.xray = 0;
+    if (shot === 'meet' || shot === 'box') this.setPrinceMood('idle');
+  }
+
+  setPrinceMood(mood: PrinceMood, seconds = 1.6): void {
+    this.mood = mood;
+    this.moodUntil = performance.now() / 1000 + seconds;
+  }
+
+  beginStarFly(): void {
+    this.setShot('starfly');
+    this.setPrinceMood('point', 4);
+  }
+
+  starFlyProgress(): number {
+    if (this.shot !== 'starfly') return 0;
+    const start = SHOTS.box.position;
+    const end = SHOTS.starfly.position;
+    const dist = start.distanceTo(end);
+    const done = start.distanceTo(this.camera.position);
+    return Math.min(1, done / Math.max(0.001, dist));
   }
 
   revealXray(): void {
@@ -191,18 +245,44 @@ export class SaharaScene {
 
   pickBox(clientX: number, clientY: number): boolean {
     if (this.shot !== 'box') return false;
+    return this.pickObject(clientX, clientY, this.box);
+  }
+
+  pickPlane(clientX: number, clientY: number): boolean {
+    if (this.shot !== 'crash') return false;
+    return this.pickObject(clientX, clientY, this.plane) || this.pickObject(clientX, clientY, this.wrenchGlow);
+  }
+
+  private pickObject(clientX: number, clientY: number, object: THREE.Object3D): boolean {
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    return this.raycaster.intersectObject(this.box, true).length > 0;
+    return this.raycaster.intersectObject(object, true).length > 0;
   }
 
   update(dt: number, time: number): void {
     const target = SHOTS[this.shot];
-    this.camera.position.lerp(target.position, 1 - Math.pow(0.001, dt));
-    this.look.lerp(target.look, 1 - Math.pow(0.001, dt));
+    const camSpeed = this.shot === 'starfly' ? 0.35 : 1;
+    this.camera.position.lerp(target.position, 1 - Math.pow(0.001, dt * camSpeed));
+    this.look.lerp(target.look, 1 - Math.pow(0.001, dt * camSpeed));
     this.camera.lookAt(this.look);
+
+    if (this.shot === 'crash' || this.shot === 'starfly') {
+      this.dusk = Math.min(1, this.dusk + dt * (this.shot === 'starfly' ? 0.35 : 0.18));
+    } else if (this.shot === 'meet' || this.shot === 'box') {
+      this.dusk = Math.min(0.55, Math.max(0.25, this.dusk));
+    } else {
+      this.dusk = Math.max(0, this.dusk - dt * 0.2);
+    }
+    if (this.skyUniforms) {
+      this.skyUniforms.top.value.copy(new THREE.Color('#4a3568').lerp(new THREE.Color('#0c1028'), this.dusk));
+      this.skyUniforms.mid.value.copy(new THREE.Color('#f0a06e').lerp(new THREE.Color('#3a2a58'), this.dusk * 0.85));
+      this.skyUniforms.bot.value.copy(new THREE.Color('#ffe2b0').lerp(new THREE.Color('#1a1430'), this.dusk * 0.7));
+    }
+    if (this.scene.fog) {
+      (this.scene.fog as THREE.Fog).color.copy(new THREE.Color('#e8b07a').lerp(new THREE.Color('#1a1438'), this.dusk));
+    }
 
     if (this.xray > 0 && this.xray < 1) this.xray = Math.min(1, this.xray + dt * 0.7);
     this.hat.traverse((child) => {
@@ -228,12 +308,48 @@ export class SaharaScene {
     }
 
     const prop = this.plane.getObjectByName('propeller');
-    if (prop) prop.rotation.x = time * 8;
+    if (prop) {
+      const spin = this.shot === 'crash' ? 1.2 + Math.sin(time * 9) * 0.8 : 8;
+      prop.rotation.x = time * spin;
+    }
+    if (this.wrenchGlow.visible) {
+      this.wrenchGlow.scale.setScalar(1 + Math.sin(time * 3.4) * 0.1);
+      (this.wrenchGlow.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(time * 3.4) * 0.35;
+    }
+    if (this.starMarker.visible) {
+      this.starMarker.scale.setScalar(1 + Math.sin(time * 4) * 0.18);
+    }
 
+    const now = time;
+    if (now > this.moodUntil && this.mood !== 'idle' && this.mood !== 'point') {
+      this.mood = 'idle';
+    }
     const bob = Math.sin(time * 2.2) * 0.015;
     if (this.prince.visible) {
       const baseY = sandHeight(this.prince.position.x, this.prince.position.z);
-      this.prince.position.y = baseY + bob;
+      let y = baseY + bob;
+      let rotY = -0.55;
+      let rotX = 0;
+      let rotZ = 0;
+      if (this.mood === 'inspect') {
+        rotX = -0.18;
+        rotY = -0.35 + Math.sin(time * 2) * 0.08;
+      } else if (this.mood === 'reject') {
+        rotZ = Math.sin(time * 10) * 0.18;
+        this.prince.position.x = 1.05 + Math.sin(time * 8) * 0.04;
+      } else if (this.mood === 'joy') {
+        y = baseY + 0.08 + Math.abs(Math.sin(time * 8)) * 0.12;
+        rotY = -0.55 + Math.sin(time * 6) * 0.25;
+      } else if (this.mood === 'point' || this.mood === 'wave') {
+        rotY = -1.1;
+        rotX = -0.25;
+      }
+      this.prince.position.y = y;
+      this.prince.rotation.set(rotX, rotY, rotZ);
+      const scarf = this.prince.getObjectByName('scarfTail');
+      const scarfB = this.prince.getObjectByName('scarfTailB');
+      if (scarf) scarf.rotation.x = 0.2 + Math.sin(time * (this.mood === 'joy' ? 9 : 4)) * 0.35;
+      if (scarfB) scarfB.rotation.x = Math.sin(time * (this.mood === 'joy' ? 10 : 5) + 0.6) * 0.28;
     }
 
     const positions = this.smoke.geometry.attributes.position as THREE.BufferAttribute;
@@ -296,6 +412,7 @@ export class SaharaScene {
         `,
       }),
     );
+    this.skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms as typeof this.skyUniforms;
     this.scene.add(sky);
 
     const sun = new THREE.Mesh(
