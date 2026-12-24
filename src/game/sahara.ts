@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createPrince, createSheepBox } from './entities';
+import { createPrince, createSheepBox, softSpriteTexture } from './entities';
 import { createToonGradient } from './planet';
 
 export type SaharaShot = 'drawing' | 'xray' | 'meet' | 'box';
@@ -13,7 +13,7 @@ const SHOTS: Record<SaharaShot, CamShot> = {
   drawing: { position: new THREE.Vector3(0.2, 1.7, 4.4), look: new THREE.Vector3(0, 0.7, 0) },
   xray: { position: new THREE.Vector3(0.1, 1.35, 2.6), look: new THREE.Vector3(0, 0.75, 0) },
   meet: { position: new THREE.Vector3(2.8, 1.8, 4.6), look: new THREE.Vector3(0.4, 0.7, 0) },
-  box: { position: new THREE.Vector3(0.1, 1.15, 2.15), look: new THREE.Vector3(0, 0.42, 0.15) },
+  box: { position: new THREE.Vector3(0.15, 1.45, 3.05), look: new THREE.Vector3(0.2, 0.48, 0.1) },
 };
 
 export class SaharaScene {
@@ -104,10 +104,10 @@ export class SaharaScene {
     this.hat.visible = shot === 'drawing' || shot === 'xray';
     this.plane.visible = shot === 'meet';
     this.prince.visible = shot === 'meet' || shot === 'box';
-    if (shot === 'box') this.prince.position.set(1.15, 0.12, 0.05);
+    if (shot === 'box') this.prince.position.set(0.95, 0.12, 0.05);
     else this.prince.position.set(1.15, 0.12, 0.35);
     this.box.visible = shot === 'box';
-    this.smoke.visible = shot === 'meet' || shot === 'box';
+    this.smoke.visible = shot === 'meet';
     if (shot !== 'meet') this.card.visible = false;
   }
 
@@ -132,7 +132,7 @@ export class SaharaScene {
   resetBox(): void {
     this.holes = 0;
     this.boxSpin = 0;
-    const extras = this.box.children.filter((child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.CircleGeometry);
+    const extras = this.box.children.filter((child) => child.name.startsWith('hole-'));
     for (const hole of extras) this.box.remove(hole);
   }
 
@@ -142,7 +142,8 @@ export class SaharaScene {
       new THREE.CircleGeometry(0.028, 12),
       new THREE.MeshBasicMaterial({ color: '#ffe6a0' }),
     );
-    hole.position.set(-0.07 + this.holes * 0.07, 0.12, 0.112);
+    hole.position.set(-0.08 + this.holes * 0.08, 0.145, 0.126);
+    hole.name = `hole-${this.holes}`;
     this.box.add(hole);
     this.holes += 1;
     return this.holes;
@@ -240,18 +241,40 @@ export class SaharaScene {
     this.scene.add(sky);
 
     const sand = new THREE.Mesh(
-      new THREE.PlaneGeometry(28, 28, 28, 28),
-      new THREE.MeshLambertMaterial({ color: '#d7a15a', flatShading: true }),
+      new THREE.PlaneGeometry(32, 32, 36, 36),
+      new THREE.MeshLambertMaterial({ color: '#d8a45c', flatShading: true, vertexColors: true }),
     );
     sand.rotation.x = -Math.PI / 2;
     const pos = sand.geometry.attributes.position;
+    const colors: number[] = [];
+    const sandA = new THREE.Color('#e2b56a');
+    const sandB = new THREE.Color('#c88848');
     for (let i = 0; i < pos.count; i += 1) {
       const x = pos.getX(i);
       const y = pos.getY(i);
-      pos.setZ(i, Math.sin(x * 0.35) * 0.12 + Math.cos(y * 0.28) * 0.1);
+      const h = Math.sin(x * 0.28) * 0.16 + Math.cos(y * 0.22) * 0.12 + Math.sin((x + y) * 0.15) * 0.08;
+      pos.setZ(i, h);
+      const c = sandA.clone().lerp(sandB, Math.min(1, Math.max(0, h * 2.2 + 0.35)));
+      colors.push(c.r, c.g, c.b);
     }
+    sand.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     sand.geometry.computeVertexNormals();
     this.scene.add(sand);
+
+    const duneMat = new THREE.MeshLambertMaterial({ color: '#d39a55', flatShading: true });
+    const duneSpots = [
+      [-6.2, -4.2, 2.6, 0.55, 1.5],
+      [5.8, -5.2, 3.0, 0.62, 1.7],
+      [-3.4, 6.2, 2.3, 0.48, 1.3],
+      [7.2, 3.1, 2.1, 0.42, 1.2],
+      [0.4, -11.5, 3.6, 0.55, 1.6],
+    ];
+    for (const [x, z, sx, sy, sz] of duneSpots) {
+      const dune = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), duneMat);
+      dune.scale.set(sx, sy, sz);
+      dune.position.set(x, sy * 0.42, z);
+      this.scene.add(dune);
+    }
 
     this.scene.add(new THREE.HemisphereLight('#ffe2b0', '#8a4a32', 0.9));
     const sun = new THREE.DirectionalLight('#ffd089', 1.6);
@@ -268,25 +291,42 @@ export class SaharaScene {
 
   private makeHat(): THREE.Group {
     const group = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color: '#6b4a32', flatShading: true });
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.06, 10), mat);
-    brim.position.y = 0.55;
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.42, 10), mat);
-    crown.position.y = 0.78;
-    group.add(brim, crown);
+    const felt = new THREE.MeshLambertMaterial({ color: '#5c4030', flatShading: true });
+    const band = new THREE.MeshLambertMaterial({ color: '#c4a46a', flatShading: true });
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.82, 0.05, 12), felt);
+    brim.position.y = 0.42;
+    const brimEdge = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.025, 6, 16), felt);
+    brimEdge.rotation.x = Math.PI / 2;
+    brimEdge.position.y = 0.42;
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.46, 12), felt);
+    crown.position.y = 0.68;
+    const crownTop = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), felt);
+    crownTop.position.y = 0.9;
+    crownTop.scale.y = 0.45;
+    const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.07, 12), band);
+    ribbon.position.y = 0.5;
+    group.add(brim, brimEdge, crown, crownTop, ribbon);
 
     this.elephant = new THREE.Group();
     this.elephant.name = 'elephant';
-    const skin = new THREE.MeshLambertMaterial({ color: '#c9b7a4', flatShading: true });
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), skin);
-    body.scale.set(1.2, 0.9, 0.9);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), skin);
-    head.position.set(0.24, 0.04, 0);
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), skin);
-    ear.scale.set(0.4, 1, 1.2);
-    ear.position.set(0.2, 0.06, 0.12);
-    this.elephant.add(body, head, ear);
-    this.elephant.position.y = 0.72;
+    const skin = new THREE.MeshLambertMaterial({ color: '#d2c0ae', flatShading: true });
+    const skinDark = new THREE.MeshLambertMaterial({ color: '#b7a28f', flatShading: true });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), skin);
+    body.scale.set(1.25, 0.95, 0.95);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), skin);
+    head.position.set(0.22, 0.05, 0);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.18, 6), skinDark);
+    trunk.position.set(0.34, -0.02, 0);
+    trunk.rotation.z = 0.9;
+    const earL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 7, 6), skinDark);
+    earL.scale.set(0.35, 1.05, 1.15);
+    earL.position.set(0.18, 0.08, 0.12);
+    const earR = earL.clone();
+    earR.position.z = -0.12;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), new THREE.MeshBasicMaterial({ color: '#2c241c' }));
+    eye.position.set(0.3, 0.08, 0.07);
+    this.elephant.add(body, head, trunk, earL, earR, eye);
+    this.elephant.position.y = 0.62;
     this.elephant.visible = false;
     group.add(this.elephant);
     return group;
@@ -294,35 +334,81 @@ export class SaharaScene {
 
   private makePlane(): THREE.Group {
     const group = new THREE.Group();
-    const bodyMat = new THREE.MeshLambertMaterial({ color: '#c45c3e', flatShading: true });
-    const wingMat = new THREE.MeshLambertMaterial({ color: '#e8d3a2', flatShading: true });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, 0.32), bodyMat);
-    body.position.y = 0.28;
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 1.5), wingMat);
-    wing.position.set(0.05, 0.42, 0);
-    const wing2 = wing.clone();
-    wing2.position.y = 0.18;
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.4), wingMat);
-    tail.position.set(-0.62, 0.42, 0);
-    const prop = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.06), wingMat);
-    prop.position.set(0.7, 0.28, 0);
-    group.add(body, wing, wing2, tail, prop);
+    const bodyMat = new THREE.MeshLambertMaterial({ color: '#c4533c', flatShading: true });
+    const wingMat = new THREE.MeshLambertMaterial({ color: '#f0ddb0', flatShading: true });
+    const dark = new THREE.MeshLambertMaterial({ color: '#6a4030', flatShading: true });
+    const metal = new THREE.MeshLambertMaterial({ color: '#d9c7a2', flatShading: true });
+
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.35, 8), bodyMat);
+    body.rotation.z = Math.PI / 2;
+    body.position.y = 0.32;
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.28, 8), bodyMat);
+    nose.rotation.z = -Math.PI / 2;
+    nose.position.set(0.8, 0.32, 0);
+    const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshLambertMaterial({
+      color: '#9fd0e6',
+      flatShading: true,
+      transparent: true,
+      opacity: 0.75,
+    }));
+    cockpit.position.set(0.12, 0.46, 0);
+    cockpit.scale.set(1.1, 0.7, 0.9);
+
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 1.7), wingMat);
+    wing.position.set(0.05, 0.5, 0);
+    const wingLow = wing.clone();
+    wingLow.position.y = 0.2;
+    const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.3, 0.025), dark);
+    strutL.position.set(0.05, 0.35, 0.45);
+    const strutR = strutL.clone();
+    strutR.position.z = -0.45;
+
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.03, 0.55), wingMat);
+    tail.position.set(-0.62, 0.34, 0);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.03), bodyMat);
+    fin.position.set(-0.66, 0.5, 0);
+
+    const propHub = new THREE.Mesh(new THREE.SphereGeometry(0.045, 7, 6), metal);
+    propHub.position.set(0.96, 0.32, 0);
+    const bladeA = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.46, 0.05), dark);
+    bladeA.position.set(0.98, 0.32, 0);
+    const bladeB = bladeA.clone();
+    bladeB.rotation.x = Math.PI / 2;
+
+    const wheelL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.04, 8), dark);
+    wheelL.rotation.x = Math.PI / 2;
+    wheelL.position.set(0.15, 0.08, 0.22);
+    const wheelR = wheelL.clone();
+    wheelR.position.z = -0.22;
+    const gear = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.03), dark);
+    gear.position.set(0.15, 0.16, 0.22);
+    const gearR = gear.clone();
+    gearR.position.z = -0.22;
+
+    group.add(body, nose, cockpit, wing, wingLow, strutL, strutR, tail, fin, propHub, bladeA, bladeB, wheelL, wheelR, gear, gearR);
     return group;
   }
 
   private makeSmoke(): THREE.Points {
-    const count = 18;
+    const count = 16;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) {
-      positions[i * 3] = -1.3 + Math.random() * 0.2;
-      positions[i * 3 + 1] = 0.55 + Math.random() * 0.6;
-      positions[i * 3 + 2] = -0.4 + Math.random() * 0.2;
+      positions[i * 3] = -1.35 + Math.random() * 0.18;
+      positions[i * 3 + 1] = 0.5 + Math.random() * 0.55;
+      positions[i * 3 + 2] = -0.4 + Math.random() * 0.16;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     return new THREE.Points(
       geometry,
-      new THREE.PointsMaterial({ color: '#efe6dc', size: 0.12, transparent: true, opacity: 0.55, depthWrite: false }),
+      new THREE.PointsMaterial({
+        color: '#f3ebe3',
+        size: 0.22,
+        map: softSpriteTexture(),
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      }),
     );
   }
 }

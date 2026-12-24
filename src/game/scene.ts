@@ -401,7 +401,9 @@ export class PlanetScene {
     const bob = Math.sin(time * 7) * 0.012;
     this.prince.position.addScaledVector(up, bob);
     const scarf = this.prince.getObjectByName('scarfTail');
-    if (scarf) scarf.rotation.x = Math.sin(time * 5) * 0.25;
+    if (scarf) scarf.rotation.x = 0.25 + Math.sin(time * 5) * 0.22;
+    const scarfB = this.prince.getObjectByName('scarfTailB');
+    if (scarfB) scarfB.rotation.x = Math.sin(time * 5 + 0.8) * 0.2;
   }
 
   private updateSun(time: number): void {
